@@ -11,6 +11,7 @@ There are three steps, each a command:
 bash gotool.sh cmd=crawl crawl.hours=8          # judge problems, write suggestions
 bash gotool.sh cmd=crawl-redraft                # write the suggestions again, no engine
 bash gotool.sh cmd=crawl-review                 # approve or reject them on a local page
+bash gotool.sh cmd=crawl-approve-all            # or approve every one still waiting
 bash gotool.sh cmd=crawl-submit                 # dry run: what would be sent
 bash gotool.sh cmd=crawl-submit crawl.post=true # send the approved ones
 bash gotool.sh cmd=crawl-sync                   # what became of the ones sent
@@ -26,6 +27,11 @@ crawl's state between runs.
 from the newest problem on the site and goes down past what is done, so problems added since
 the last run come first. A run ends with `crawl.max` (problems judged) or `crawl.hours`, or with
 ctrl-c. A problem it was judging when stopped is judged again next time.
+
+`crawl.order=oldest` goes the other way: each run starts from the first problem and goes up
+past what is done, to the newest the site has. It is for a second machine working from the
+other end of the site in a folder of its own. The two do not know of each other, so once they
+meet, each goes on to judge again what the other has done.
 
 Each problem comes to one of:
 
@@ -169,6 +175,12 @@ and the page's title goes back there from any problem. For each one it shows:
 
 Approving or rejecting one (`a`, `r`; `j` and `k` move on) writes `approvals/gp-<id>.json`, with
 the comment as it stands and a note kept only here. A rejected suggestion is never sent.
+
+`cmd=crawl-approve-all` approves every suggestion still waiting for review at once, with no
+page and no engine. Each gets the same file approving it on the page writes, its comment left
+as drafted (edits included) and the note "approved in bulk (cmd=crawl-approve-all)", so they
+can be told apart later. Suggestions already approved, rejected or sent are left as they are.
+Taking one back to pending on the page undoes it.
 
 While the page waits for the server it says so. A bar runs along its top, the list and the
 suggestion say that they are loading, a suggestion picked is marked in the list at once while

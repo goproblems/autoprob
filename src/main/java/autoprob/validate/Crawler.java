@@ -35,7 +35,8 @@ import com.google.gson.JsonObject;
 // it runs in crawl.dir (crawl/) and can be stopped at any time. what it made of each problem is
 // in problems.jsonl (CrawlIndex), so the next run goes on where it was and never judges a
 // problem twice. each run starts from the newest problem on the site, so problems added since
-// come first, and goes down past what is done. crawl.max ends a run after that many problems
+// come first, and goes down past what is done (crawl.order=oldest goes up from the first
+// instead). crawl.max ends a run after that many problems
 // judged, crawl.hours after that long. a problem whose sgf changed on the site after its
 // suggestion was made (stale, from crawl-submit) is judged again first.
 //
@@ -91,6 +92,10 @@ public class Crawler {
     private final List<Integer> only;
     private final boolean includeSandbox;
     private final boolean logging;
+    // crawl.order=oldest goes up from the first problem instead of down from the newest, so a
+    // second machine can work from the other end of the site; each run starts at the first
+    // problem again and goes up past what is done
+    private final boolean oldestFirst;
     // the time, for how long a run has gone and crawl.hours: a test sets its own
     LongSupplier clock = System::currentTimeMillis;
 
@@ -112,6 +117,11 @@ public class Crawler {
         this.includeSandbox = Boolean.parseBoolean(props.getProperty("crawl.include_sandbox", "false"));
         // what the run prints is kept in logs/ as well (RunLog)
         this.logging = Boolean.parseBoolean(props.getProperty("crawl.log", "true"));
+        String order = props.getProperty("crawl.order", "newest").trim();
+        if (!order.equals("newest") && !order.equals("oldest")) {
+            throw new IllegalArgumentException("crawl.order is newest or oldest, not " + order);
+        }
+        this.oldestFirst = order.equals("oldest");
     }
 
     public void run() throws Exception {
@@ -200,12 +210,14 @@ public class Crawler {
         if (!only.isEmpty()) {
             System.out.println("judging " + only.stream().map(id -> "gp-" + id).collect(Collectors.joining(", ")) + " again, in " + dir);
         } else {
-            System.out.println("crawling goproblems.com from problem " + newest + " down, in " + dir + ": " + index.entries().size()
+            System.out.println("crawling goproblems.com " + (oldestFirst ? "from problem 1 up to " + newest : "from problem " + newest + " down")
+                    + ", in " + dir + ": " + index.entries().size()
                     + " looked at before" + (stale.isEmpty() ? "" : ", " + stale.size() + " changed on the site to judge again first")
                     + (deferred.isEmpty() ? "" : ", " + deferred.size()
                     + " of them deferred (not marked standard yet, or a suggestion open) and read again first"));
         }
-        int judged = 0, nextStale = 0, nextOnly = 0, cursor = newest;
+        int judged = 0, nextStale = 0, nextOnly = 0, cursor = oldestFirst ? 1 : newest;
+        int step = oldestFirst ? 1 : -1;
         // what this run has looked at so far, shown above each problem judged
         int crawled = 0;
         Map<String, Integer> thisRun = new TreeMap<>();
@@ -256,13 +268,15 @@ public class Crawler {
             } else if (nextStale < stale.size()) {
                 id = stale.get(nextStale++);
             } else {
-                while (cursor >= 1 && (submitted.contains(cursor) || stale.contains(cursor) || waiting.contains(cursor)
-                        || index.done(cursor, maxAttempts, recheck, MissingVariationFinder.JUDGING_VERSION))) cursor--;
-                if (cursor < 1) {
-                    System.out.println("every problem down to the first has been looked at");
+                while (cursor >= 1 && cursor <= newest && (submitted.contains(cursor) || stale.contains(cursor) || waiting.contains(cursor)
+                        || index.done(cursor, maxAttempts, recheck, MissingVariationFinder.JUDGING_VERSION))) cursor += step;
+                if (cursor < 1 || cursor > newest) {
+                    System.out.println(oldestFirst ? "every problem up to the newest has been looked at"
+                            : "every problem down to the first has been looked at");
                     break;
                 }
-                id = cursor--;
+                id = cursor;
+                cursor += step;
                 state.last = id;
             }
             CrawlIndex.Entry e;

@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -282,6 +283,35 @@ public class CrawlReviewServer {
         f.getParentFile().mkdirs();
         RunRecorder.writeAtomically(f, RunRecorder.GSON.toJson(a));
         return Map.of("ok", true);
+    }
+
+    // cmd=crawl-approve-all: approves every suggestion still waiting for review, as the page's
+    // approve does, with the comment left as drafted (crawl-submit sends the draft's own, edits
+    // included) and a note that says so. approved, rejected and sent ones are left as they are.
+    // returns the names approved, in name order
+    public List<String> approveAll() throws Exception {
+        List<String> approved = new ArrayList<>();
+        String[] names = new File(dir, "suggestions").list();
+        if (names == null) {
+            System.out.println("no suggestions in " + dir);
+            return approved;
+        }
+        Arrays.sort(names);
+        Decision dec = new Decision();
+        dec.decision = "approved";
+        dec.note = "approved in bulk (cmd=crawl-approve-all)";
+        String body = RunRecorder.GSON.toJson(dec);
+        for (String n : names) {
+            if (!n.matches("gp-\\d+\\.json")) continue;
+            String name = n.substring(0, n.length() - 5);
+            if (approval(name) != null || submitted(name) != null) continue;
+            decide(name, body);
+            approved.add(name);
+            System.out.println(name + ": approved");
+        }
+        System.out.println(approved.size() + " suggestion" + (approved.size() == 1 ? "" : "s") + " waiting for review approved in " + dir
+                + (approved.isEmpty() ? "" : "; cmd=crawl-submit sends them (a dry run without crawl.post=true)"));
+        return approved;
     }
 
     // edits to a suggestion's tree, made by hand on the page: written to edits/gp-<id>.json, to

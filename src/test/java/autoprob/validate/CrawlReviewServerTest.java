@@ -1,6 +1,7 @@
 package autoprob.validate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.nio.file.Files;
@@ -55,5 +56,31 @@ class CrawlReviewServerTest {
         assertEquals(Map.of("text", "seki", "old", true), server().result(draft(5)));
         // nothing kept and no findings: nothing to say
         assertNull(server().result(draft(6)));
+    }
+
+    @Test
+    void approvingAllApprovesOnlyWhatIsWaitingForReview() throws Exception {
+        assertEquals(List.of(), server().approveAll());
+        Files.createDirectories(tmp.resolve("suggestions"));
+        for (int id : new int[] {1, 2, 3, 4, 5}) {
+            Files.writeString(tmp.resolve("suggestions/gp-" + id + ".json"), RunRecorder.GSON.toJson(draft(id)));
+        }
+        CrawlReviewServer s = server();
+        s.decide("gp-2", "{\"decision\":\"rejected\",\"note\":\"outside peep\"}");
+        s.decide("gp-3", "{\"decision\":\"approved\",\"comment\":\"typed\"}");
+        Files.createDirectories(tmp.resolve("submitted"));
+        Files.writeString(tmp.resolve("submitted/gp-4.json"), "{}");
+        assertEquals(List.of("gp-1", "gp-5"), s.approveAll());
+        CrawlSubmitter.Approval a = RunRecorder.GSON.fromJson(Files.readString(tmp.resolve("approvals/gp-1.json")), CrawlSubmitter.Approval.class);
+        assertEquals("approved", a.decision);
+        // the comment stays the draft's, which crawl-submit sends when the review left none
+        assertNull(a.comment);
+        assertEquals("approved in bulk (cmd=crawl-approve-all)", a.note);
+        // the decisions made by hand stand, and a sent one gets none
+        assertEquals("rejected", RunRecorder.GSON.fromJson(Files.readString(tmp.resolve("approvals/gp-2.json")), CrawlSubmitter.Approval.class).decision);
+        assertEquals("typed", RunRecorder.GSON.fromJson(Files.readString(tmp.resolve("approvals/gp-3.json")), CrawlSubmitter.Approval.class).comment);
+        assertFalse(Files.exists(tmp.resolve("approvals/gp-4.json")));
+        // nothing left waiting
+        assertEquals(List.of(), s.approveAll());
     }
 }

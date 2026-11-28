@@ -217,6 +217,27 @@ class CrawlerTest {
     }
 
     @Test
+    void oldestFirstGoesUpFromTheFirstProblemPastWhatIsDone() throws Exception {
+        FakeSite site = new FakeSite();
+        for (int id = 1; id <= 5; id++) if (id != 3) site.add(id, "life and death", true, false, 0);
+        FakeAnalyzer finder = new FakeAnalyzer();
+        crawler("crawl.order=oldest", "crawl.max=2").crawl(site, finder);
+        assertEquals(List.of("gp-1", "gp-2"), finder.judged);
+        // a new problem on the site comes last, after the rest on the way up; gp-3 is no problem
+        site.add(6, "life and death", true, false, 0);
+        finder.judged.clear();
+        crawler("crawl.order=oldest").crawl(site, finder);
+        assertEquals(List.of("gp-4", "gp-5", "gp-6"), finder.judged);
+        assertEquals("no such problem", CrawlIndex.load(tmp.resolve("problems.jsonl").toFile()).get(3).reason);
+        finder.judged.clear();
+        crawler("crawl.order=oldest").crawl(site, finder);
+        assertEquals(List.of(), finder.judged);
+        IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> crawler("crawl.order=up"));
+        assertEquals("crawl.order is newest or oldest, not up", e.getMessage());
+    }
+
+    @Test
     void aNewProblemNotMarkedStandardYetIsReadAgainAndJudgedOnceItIs() throws Exception {
         FakeSite site = new FakeSite();
         site.add(3, "life and death", true, false, 0);

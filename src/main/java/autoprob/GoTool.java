@@ -100,6 +100,8 @@ public class GoTool {
             new autoprob.validate.Crawler(props).redraft();
         } else if (command.equals("crawl-review")) {
             new autoprob.validate.CrawlReviewServer(props).run();
+        } else if (command.equals("crawl-approve-all")) {
+            new autoprob.validate.CrawlReviewServer(props).approveAll();
         } else if (command.equals("crawl-submit")) {
             new autoprob.validate.CrawlSubmitter(props).submit();
         } else if (command.equals("crawl-sync")) {

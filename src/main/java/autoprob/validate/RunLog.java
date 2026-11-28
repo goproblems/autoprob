@@ -112,7 +112,8 @@ final class RunLog implements Closeable {
             try {
                 int from = off;
                 for (int i = off; i < off + len; i++) {
-                    if (lineStart && b[i] != '\n') {
+                    // an empty line gets no time, on Windows too, where it is \r\n
+                    if (lineStart && b[i] != '\n' && b[i] != '\r') {
                         if (i > from) to.write(b, from, i - from);
                         to.write((STAMP.format(clock.get()) + "  ").getBytes(StandardCharsets.US_ASCII));
                         from = i;

@@ -232,8 +232,9 @@ function renderItem(path) {
       `<li class="${r.startsWith('+') ? 'for' : 'against'}">${esc(r.slice(2))}</li>`).join('')}</ul></section>`;
   }
   const locked = !!s;
+  // a sent one shows the comment it went with, which is not what would be made of it now
   h += `<section class="decide">
-    <label>Comment sent with the suggestion<textarea id="comment" rows="4" ${locked ? 'disabled' : ''}>${esc(a?.comment || d.comment)}</textarea></label>
+    <label>Comment sent with the suggestion<textarea id="comment" rows="4" ${locked ? 'disabled' : ''}>${esc(s?.comment || a?.comment || d.comment)}</textarea></label>
     <label>Note, kept here<input id="note" value="${esc(a?.note)}" ${locked ? 'disabled' : ''}></label>
     <div class="buttons">
       <button id="approve" class="approve" ${locked ? 'disabled' : ''}>Approve</button>

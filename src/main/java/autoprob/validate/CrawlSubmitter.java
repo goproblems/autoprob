@@ -31,10 +31,24 @@ public class CrawlSubmitter {
     // a review's decision on a suggestion (approvals/gp-<id>.json)
     public static class Approval {
         public String decision; // approved or rejected
-        public String comment;  // the comment as the review left it
+        // the comment typed in review, to go in place of the suggestion's own; none when the
+        // review left that as it was. a review from before only typed ones were kept (30
+        // November 2026) has the comment as the page showed it, typed or not
+        public String comment;
         public String note;     // the reviewer's own note, not sent
         public String by;
         public String time;
+
+        // the comment typed in review, or null when the review left the suggestion's own, which
+        // is then made as the suggestion goes (SuggestionDraft.comment): what it says can
+        // change after a review, with an edit to the tree or with how comments are written.
+        // asMade: the suggestion as the crawl wrote it, with its comment of that time, which an
+        // older review holds when nothing was typed
+        public String typed(SuggestionDraft asMade) {
+            if (comment == null || comment.isBlank()) return null;
+            if (asMade != null && asMade.comment != null && comment.strip().equals(asMade.comment.strip())) return null;
+            return comment;
+        }
     }
 
     // a suggestion sent to the site (submitted/gp-<id>.json)
@@ -89,8 +103,7 @@ public class CrawlSubmitter {
             System.out.println(name + ": approved, but its edits leave nothing to add; reject it, or take it back to pending");
             return "empty";
         }
-        Approval a = read(new File(dir, "approvals/" + name + ".json"), Approval.class);
-        String comment = a.comment != null && !a.comment.isBlank() ? a.comment : draft.comment;
+        String comment = comment(read(new File(dir, "approvals/" + name + ".json"), Approval.class), asMade, draft);
         JsonObject live = site.problem(draft.problemId);
         if (live == null) {
             System.out.println(name + ": the site has no such problem any more");
@@ -126,6 +139,15 @@ public class CrawlSubmitter {
         RunRecorder.writeAtomically(new File(dir, "submitted/" + name + ".json"), RunRecorder.GSON.toJson(s));
         System.out.println(name + ": sent as suggestion #" + s.suggestionId);
         return "sent";
+    }
+
+    // the comment that goes with an approved suggestion: the one typed in its review, or else
+    // the suggestion's own, made now from the tree as it goes (draft: asMade with the edits made
+    // by hand). so a suggestion written or reviewed before a change to how comments are made
+    // still goes with one made the new way
+    static String comment(Approval a, SuggestionDraft asMade, SuggestionDraft draft) {
+        String typed = a == null ? null : a.typed(asMade);
+        return typed != null ? typed : draft.comment();
     }
 
     // the approved suggestions not sent yet, newest problem first

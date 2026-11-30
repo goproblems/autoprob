@@ -146,12 +146,18 @@ public class CrawlReviewServer {
         // the draft with the edits made to it by hand, if any
         SuggestionDraft made = draft(name);
         ReviewEdit edit = ReviewEdit.read(dir, name);
+        // the review's comment only when one was typed there: else the page shows the
+        // suggestion's own, as crawl-submit sends it
+        CrawlSubmitter.Approval a = approval(name);
+        if (a != null) a.comment = a.typed(made);
         SuggestionDraft d = ReviewEdit.apply(edit, made);
+        // made now: the file has the comment as it was made when the crawl wrote it
+        d.comment = d.comment();
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("draft", d);
         out.put("base", Crawler.hash(made.suggestedSgf));
         if (d != made) out.put("edited", Map.of("by", edit.by, "time", edit.time));
-        out.put("approval", approval(name));
+        out.put("approval", a);
         out.put("submitted", submitted(name));
         out.put("result", result(d));
         out.put("url", "https://www.goproblems.com/problems/" + d.problemId);
@@ -276,7 +282,7 @@ public class CrawlReviewServer {
         }
         CrawlSubmitter.Approval a = new CrawlSubmitter.Approval();
         a.decision = dec.decision;
-        a.comment = dec.comment;
+        a.comment = typed(name, dec.comment);
         a.note = dec.note;
         a.by = by;
         a.time = LocalDateTime.now().toString();
@@ -285,8 +291,22 @@ public class CrawlReviewServer {
         return Map.of("ok", true);
     }
 
+    // the comment a decision came with, when it was typed by hand: the page sends what its box
+    // holds, which is the suggestion's own unless the reviewer changed it. that one is not
+    // kept, so that crawl-submit makes it from the suggestion as it goes
+    private String typed(String name, String comment) throws IOException {
+        if (comment == null || comment.isBlank()) return null;
+        SuggestionDraft made;
+        try {
+            made = draft(name);
+        } catch (NoSuchFileException e) {
+            return comment;
+        }
+        return comment.strip().equals(ReviewEdit.apply(ReviewEdit.read(dir, name), made).comment().strip()) ? null : comment;
+    }
+
     // cmd=crawl-approve-all: approves every suggestion still waiting for review, as the page's
-    // approve does, with the comment left as drafted (crawl-submit sends the draft's own, edits
+    // approve does, with no comment typed (crawl-submit sends the suggestion's own, edits
     // included) and a note that says so. approved, rejected and sent ones are left as they are.
     // returns the names approved, in name order
     public List<String> approveAll() throws Exception {

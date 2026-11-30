@@ -804,7 +804,8 @@ the author and goes out on the site's public feed. So the command checks first:
 The suggested SGF is the site's own with the finding's lines added at their position, moved
 back to the problem's board, each ending `C[RIGHT]`. Nothing else changes, since the site
 shows reviewers every node that differs. The finder's own SGF is on 19x19 and does not do
-for this. The comment names the position, the move, the line and the confidence;
+for this. The comment names the position, the move and the confidence, and leaves the line to
+the site, which shows it (see [the crawl's](crawl.md#the-comment));
 `suggest.comment=...` replaces it. gp-62070's R19 went in as suggestion #851.
 
 [The crawl](crawl.md) does all this for the whole site: it judges problems newest first,

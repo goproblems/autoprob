@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -131,44 +132,140 @@ public class SuggestionDraft {
         return least;
     }
 
-    // what the suggestion says, for whoever reviews it, and in the problem's history once it is
-    // approved: each position, its move and the lines added, and how far to trust them
+    // the most positions one sentence of the comment names, and the most sentences about
+    // positions it has: past them it counts ("and 5 more"), since the site shows every one
+    static final int SHOWN_PLACES = 3, SHOWN_GROUPS = 3;
+    // how the comment starts what it says the problem makes of a move
+    private static final String PROBLEM = "the problem ";
+
+    // what the suggestion says, for whoever reviews it on the site, and in the problem's history
+    // once it is approved: a summary a person reads in one go. which moves work where, what the
+    // problem makes of them there, and how far to trust it. the lines added are not in it: the
+    // site shows them node by node beside the comment, and written out they were a wall of
+    // moves nobody read (gp-59938's ran to 30 lines). positions where the same moves work share
+    // a sentence, the shallowest first: a move that works at one position often does at the
+    // ones its line transposes to, and deeper on the same line. one paragraph, since not every
+    // place the site shows it keeps line breaks
     public String comment() {
-        StringBuilder sb = new StringBuilder();
-        String solver = solver();
-        for (Place p : places) {
-            if (sb.length() > 0) sb.append(' ');
-            sb.append(p.at.isEmpty() ? "At the start" : "After " + String.join(", ", points(p.at)));
-            String side = p.moves.get(0).startsWith("B") ? "Black" : "White";
-            List<String> moves = bare(points(p.moves));
-            // a line added by hand can start with the opponent's move: an answer to it
-            sb.append(", ").append(side).append("'s ").append(String.join(" and ", moves)).append(p.moves.get(0).startsWith(solver)
-                    ? (moves.size() == 1 ? " works too" : " work too") : (moves.size() == 1 ? " is answered too" : " are answered too"));
-            if (!p.markedWrong.isEmpty()) {
-                sb.append(" (the problem has ").append(String.join(" and ", bare(points(p.markedWrong)))).append(" as wrong)");
+        List<String> said = new ArrayList<>();
+        List<Place> byDepth = new ArrayList<>();
+        for (Place p : places) if (p.moves != null && !p.moves.isEmpty()) byDepth.add(p);
+        if (!byDepth.isEmpty()) {
+            SgfEdit was = SgfEdit.parse(originalSgf);
+            String solver = solver(was);
+            byDepth.sort(Comparator.comparingInt(p -> p.at.size()));
+            Map<Set<String>, List<Place>> groups = new LinkedHashMap<>();
+            for (Place p : byDepth) groups.computeIfAbsent(new HashSet<>(p.moves), k -> new ArrayList<>()).add(p);
+            int more = 0;
+            for (List<Place> g : groups.values()) {
+                if (said.size() < SHOWN_GROUPS) said.add(sentence(g, was, solver));
+                else more += g.size();
             }
-            if (!p.accepted.isEmpty()) sb.append(", with the same result as ").append(String.join(" and ", bare(points(p.accepted))));
-            sb.append(". Line").append(p.lines.size() == 1 ? "" : "s").append(" added: ");
-            // a line that leaves an earlier one is shown from the move it leaves it after
-            List<String> shown = new ArrayList<>();
-            for (int i = 0; i < p.lines.size(); i++) {
-                List<String> l = p.lines.get(i);
-                int common = 0;
-                for (List<String> e : p.lines.subList(0, i)) common = Math.max(common, shared(e, l));
-                shown.add(common == 0 || common == l.size() ? String.join(", ", points(l))
-                        : "after " + points(l.subList(common - 1, common)).get(0) + ": " + String.join(", ", points(l.subList(common, l.size()))));
-            }
-            sb.append(String.join("; ", shown)).append(".");
+            if (more > 0) said.add("Other moves work too at " + more + " more position" + (more == 1 ? "" : "s") + ".");
         }
-        sb.append(" Found by autoprob, an automated checker");
         Confidence c = confidence();
-        if (c != null) sb.append(" (confidence: ").append(c.label).append(", ").append(c.low).append("-").append(c.high).append("%)");
-        return sb.append(".").toString();
+        said.add("Found by autoprob, an automated checker" + (c == null ? "" : " (confidence: " + c.label + ", " + c.low + "-" + c.high + "%)") + ".");
+        return String.join(" ", said);
+    }
+
+    // the comment's sentence for the positions where the same moves work: one position is said
+    // in full ("After B S19, W T19, Black's T17 works too, with the same result as S17."), two
+    // side by side, and of more the first ones with a count of the rest
+    private String sentence(List<Place> group, SgfEdit was, String solver) {
+        Place first = group.get(0);
+        boolean one = first.moves.size() == 1;
+        // a line added by hand can start with the opponent's move: an answer to it
+        boolean solvers = first.moves.get(0).startsWith(solver);
+        String claim = (first.moves.get(0).startsWith("B") ? "Black" : "White") + "'s " + list(bare(points(first.moves)))
+                + (solvers ? (one ? " works too" : " work too") : (one ? " is answered too" : " are answered too"));
+        if (group.size() == 1) {
+            String wrong = wrong(first), same = same(first), later = solvers ? later(first, was) : null;
+            return (first.at.isEmpty() ? "At the start" : "After " + String.join(", ", points(first.at))) + ", " + claim
+                    + (wrong == null ? "" : " (" + wrong + ")") + (same == null ? "" : ", with the " + same)
+                    + (later == null ? "" : "; " + later) + ".";
+        }
+        List<String> where = new ArrayList<>();
+        for (Place p : group) {
+            List<String> notes = new ArrayList<>();
+            String same = same(p), wrong = wrong(p), later = solvers ? later(p, was) : null;
+            if (same != null) notes.add(same);
+            // "the problem has it as wrong and plays it a move later"
+            if (wrong != null && later != null) notes.add(wrong + " and " + later.substring(PROBLEM.length()));
+            else if (wrong != null || later != null) notes.add(wrong != null ? wrong : later);
+            where.add((p.at.isEmpty() ? "at the start" : "after " + String.join(", ", points(p.at)))
+                    + (notes.isEmpty() ? "" : " (" + String.join(", ", notes) + ")"));
+        }
+        if (where.size() == 2) return claim + " " + where.get(0) + " and " + where.get(1) + ".";
+        // the moves to a position have commas of their own, so the positions are set apart by more
+        int shown = where.size() <= SHOWN_PLACES ? where.size() : SHOWN_PLACES - 1;
+        return claim + " at " + where.size() + " positions: " + String.join("; ", where.subList(0, shown))
+                + (shown < where.size() ? "; and " + (where.size() - shown) + " more" : "") + ".";
+    }
+
+    // "same result as J13": the moves the problem accepts at the position, which the missing
+    // ones do as well as. null when it is not known what the problem accepts there (a position
+    // of a line added by hand)
+    private String same(Place p) {
+        return p.accepted == null || p.accepted.isEmpty() ? null : "same result as " + list(bare(points(p.accepted)));
+    }
+
+    // "the problem has it as wrong": the missing moves the problem has there on a line that is
+    // not correct, by name unless they are all of them. null with none
+    private String wrong(Place p) {
+        if (p.markedWrong == null || p.markedWrong.isEmpty()) return null;
+        return PROBLEM + "has " + them(p.markedWrong, p.moves) + " as wrong";
+    }
+
+    // "the problem plays it a move later": the missing moves the problem plays itself further
+    // down a correct line from the position, so that the suggestion is another order of its own
+    // moves. a move later when it is the solver's very next move there, after an accepted move
+    // and the answer to it. null with none
+    private String later(Place p, SgfEdit was) {
+        SgfEdit.SgfNode at = was.at(p.at);
+        if (at == null) return null;
+        List<String> moves = new ArrayList<>();
+        boolean next = true;
+        for (String m : p.moves) {
+            int depth = playedBelow(at, m, 0);
+            if (depth == 0) continue;
+            moves.add(m);
+            next &= depth == 3;
+        }
+        return moves.isEmpty() ? null : PROBLEM + "plays " + them(moves, p.moves) + (next ? " a move later" : " later in the line");
+    }
+
+    // how many moves below the node the problem first plays the move on a correct line; 0 when
+    // it does not
+    private static int playedBelow(SgfEdit.SgfNode node, String move, int depth) {
+        int first = 0;
+        for (SgfEdit.SgfNode c : node.children()) {
+            if (!c.leadsRight()) continue;
+            int found = move.equals(c.move()) ? depth + 1 : playedBelow(c, move, depth + 1);
+            if (found > 0 && (first == 0 || found < first)) first = found;
+        }
+        return first;
+    }
+
+    // some of a position's moves as a sentence names them: "it" or "them" when they are all of
+    // the moves, else each by its point
+    private String them(List<String> some, List<String> all) {
+        if (new HashSet<>(some).containsAll(all)) return all.size() == 1 ? "it" : "them";
+        return list(bare(points(some)));
+    }
+
+    // "K13", "K13 and J11", "K13, J11 and H12"
+    private static String list(List<String> items) {
+        if (items.size() < 2) return String.join("", items);
+        return String.join(", ", items.subList(0, items.size() - 1)) + " and " + items.get(items.size() - 1);
     }
 
     // the color the problem has the solver play, B or W, from its first move
     String solver() {
-        for (SgfEdit.SgfNode c : SgfEdit.parse(originalSgf).root().children()) {
+        return solver(SgfEdit.parse(originalSgf));
+    }
+
+    private static String solver(SgfEdit problem) {
+        for (SgfEdit.SgfNode c : problem.root().children()) {
             if (c.move() != null) return c.move().substring(0, 1);
         }
         return "B";
@@ -254,13 +351,6 @@ public class SuggestionDraft {
         }
         d.comment = d.comment();
         return d;
-    }
-
-    // how many moves two lines start with in common
-    private static int shared(List<String> a, List<String> b) {
-        int n = 0;
-        while (n < a.size() && n < b.size() && a.get(n).equals(b.get(n))) n++;
-        return n;
     }
 
     private static <T> int rank(List<T> list, T x) {

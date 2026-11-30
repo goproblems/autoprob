@@ -131,9 +131,40 @@ A correct move the problem has on a wrong line goes in by carrying that line on:
 author's refutation, to the solver's answer, marked right. The comment says the problem had
 it as wrong.
 
-The comment lists the lines added. The first is in full, and each one after it starts from
-where it leaves an earlier one: "Lines added: B M13, W M11, B M10, W L9, B M9, W N11, B M8;
-after W L9: B N11, W N10, B M12."
+### The comment
+
+The comment that goes to the site with a suggestion is a summary for a person: which moves
+work where, what the problem makes of them, and how sure the checker is. It is one paragraph,
+since not every place the site shows it keeps line breaks.
+
+- One position: "After B S19, W T19, Black's T17 works too, with the same result as S17." The
+  moves named last are the ones the problem accepts there.
+- Moves the problem has there on a wrong line: "At the start, Black's C3 and B2 work too (the
+  problem has them as wrong), with the same result as B4."
+- A move the problem plays itself further down a correct line from the position, so that the
+  suggestion is another order of the problem's own moves: "After B K10, W M11, Black's K11
+  works too, with the same result as G11; the problem plays it a move later." That is when it
+  is the problem's next move there; further down it is "later in the line". A third of the
+  suggestions made so far say one or the other.
+- Positions where the same moves work share a sentence, the shallowest first: "Black's A3
+  works too at the start (same result as D3) and after B D3, W E3 (same result as D1)." Of
+  more than three, the first two are named and the rest counted: "Black's F3 works too at 4
+  positions: after B E1, W G2, B A2, W B1 (same result as B4); after B A2, W B1, B E1, W G2
+  (same result as B4); and 2 more."
+- At most three such sentences. Past them it says "Other moves work too at 2 more positions."
+- It ends with who it is from and the confidence of the least sure of its moves: "Found by
+  autoprob, an automated checker (confidence: likely right, 85-95%)."
+
+It does not list the lines added. The site shows them node by node beside the comment, with a
+count of its own ("Added nodes: 17 (4 variations)"), and written out they were a wall of moves
+that nobody read: the comments of the 198 suggestions made up to 30 November 2026 came to 429
+characters on average and 3,147 at the most, and made this way they come to 211 and 707.
+
+A suggestion's file keeps the comment as it was made when the crawl wrote it, but that is not
+what is shown or sent. The review page and `cmd=crawl-submit` make it again from the suggestion
+as it stands, edits from review included, so a suggestion written before a change to the
+comment still goes with one made the new way. Only a comment typed over it in review is kept
+as it is.
 
 ## Reviewing
 
@@ -174,12 +205,13 @@ and the page's title goes back there from any problem. For each one it shows:
 - buttons under the tree to edit its lines by hand (below).
 
 Approving or rejecting one (`a`, `r`; `j` and `k` move on) writes `approvals/gp-<id>.json`, with
-the comment as it stands and a note kept only here. A rejected suggestion is never sent.
+a note kept only here, and with the comment when one was typed over the suggestion's own (see
+[the comment](#the-comment)). A rejected suggestion is never sent.
 
 `cmd=crawl-approve-all` approves every suggestion still waiting for review at once, with no
-page and no engine. Each gets the same file approving it on the page writes, its comment left
-as drafted (edits included) and the note "approved in bulk (cmd=crawl-approve-all)", so they
-can be told apart later. Suggestions already approved, rejected or sent are left as they are.
+page and no engine. Each gets the same file approving it on the page writes, with no comment
+typed (so the suggestion's own goes, edits included) and the note "approved in bulk
+(cmd=crawl-approve-all)", so they can be told apart later. Suggestions already approved, rejected or sent are left as they are.
 Taking one back to pending on the page undoes it.
 
 While the page waits for the server it says so. A bar runs along its top, the list and the
@@ -231,8 +263,12 @@ site as it is now:
   It waits until there is none;
 - no suggestion made before, approved or rejected, has its lines already.
 
+Each goes with the comment typed in its review, or else with [the suggestion's
+own](#the-comment), made as it is sent. The dry run prints it.
+
 It is a dry run unless `crawl.post=true`; `crawl.only=gp-1,gp-2` limits it to those. What was
-sent goes in `submitted/gp-<id>.json`, and the crawl never judges that problem again.
+sent goes in `submitted/gp-<id>.json` with the comment it went with, which is what the review
+page shows for it from then on, and the crawl never judges that problem again.
 `cmd=crawl-sync` reads back each one's status (open, approved, rejected) and the reviewer's
 comment. Run it after the site has been through a round: an approval here is not one there,
 and the site's verdicts are what a change to the judging is measured against (see
@@ -252,6 +288,6 @@ checks are the only ones.
 | `logs/<start>.log` | what each run printed, each line with its time |
 | `sgf/gp-<id>.sgf` | the problem as the site had it |
 | `findings/gp-<id>.json` | the finder's findings at each position |
-| `suggestions/gp-<id>.json` | the suggestion: both sgfs, the comment, the positions and lines |
-| `approvals/gp-<id>.json` | the review's decision; `.old.json` and `.stale.json` are earlier ones |
-| `submitted/gp-<id>.json` | the suggestion's id on the site and its status as last synced |
+| `suggestions/gp-<id>.json` | the suggestion: both sgfs, the positions and lines, and the comment as it was made then |
+| `approvals/gp-<id>.json` | the review's decision, with the comment if one was typed; `.old.json` and `.stale.json` are earlier ones |
+| `submitted/gp-<id>.json` | the suggestion's id on the site, the comment it went with and its status as last synced |

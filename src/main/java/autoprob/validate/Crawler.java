@@ -496,10 +496,13 @@ public class Crawler {
         }
     }
 
-    // whether two drafts suggest the same thing: the same sgf and comment
-    private static boolean sameSuggestion(String a, String b) {
+    // whether two drafts suggest the same thing: the same sgf, and the same to say about it.
+    // each one's comment is made here, not read from the draft, which has it as it was made
+    // when the draft was written: a change to how comments are written would set every review
+    // aside, the rejections with them
+    static boolean sameSuggestion(String a, String b) {
         SuggestionDraft x = RunRecorder.GSON.fromJson(a, SuggestionDraft.class), y = RunRecorder.GSON.fromJson(b, SuggestionDraft.class);
-        return x.suggestedSgf.equals(y.suggestedSgf) && x.comment.equals(y.comment);
+        return x.suggestedSgf.equals(y.suggestedSgf) && x.comment().equals(y.comment());
     }
 
     // the problems whose suggestions went to the site (submitted/gp-<id>.json)

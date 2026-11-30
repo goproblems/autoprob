@@ -392,6 +392,23 @@ class CrawlerTest {
         assertEquals(List.of(), finder.judged);
         assertEquals("found", CrawlIndex.load(tmp.resolve("problems.jsonl").toFile()).get(3).status);
         assertTrue(Files.exists(tmp.resolve("suggestions/gp-3.json")));
+        // a redraft that makes the same suggestion leaves its review alone, also when the file
+        // has the comment as comments were written when the crawl made it
+        SuggestionDraft made = RunRecorder.GSON.fromJson(Files.readString(tmp.resolve("suggestions/gp-3.json")), SuggestionDraft.class);
+        assertTrue(made.comment.contains(" Found by"), made.comment);
+        made.comment = made.comment.replace(" Found by", " Line added: B M9, W M10, B L10. Found by");
+        Files.writeString(tmp.resolve("suggestions/gp-3.json"), RunRecorder.GSON.toJson(made));
+        Files.createDirectories(tmp.resolve("approvals"));
+        Files.writeString(tmp.resolve("approvals/gp-3.json"), "{\"decision\":\"rejected\"}");
+        crawler().redraft();
+        assertTrue(Files.exists(tmp.resolve("approvals/gp-3.json")));
+        assertFalse(Files.exists(tmp.resolve("approvals/gp-3.old.json")));
+        // one that adds a line makes another suggestion: the review was not of that
+        fs.get(0).moves.get(0).lines.add(List.of("B S15", "W S16", "B R19"));
+        Files.writeString(tmp.resolve("findings/gp-3.json"), RunRecorder.GSON.toJson(fs));
+        crawler().redraft();
+        assertFalse(Files.exists(tmp.resolve("approvals/gp-3.json")));
+        assertTrue(Files.exists(tmp.resolve("approvals/gp-3.old.json")));
     }
 
     @Test

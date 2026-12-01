@@ -434,6 +434,24 @@ public class ChoiceRule {
         return chooseOpponent(rec, q, stakes);
     }
 
+    // the opponent's try after the first move of a line that would end there
+    // (redo.first_goes_on): a tree that is the whole problem is not to end after a single move
+    // while anything can follow it. adam, of a problem made from one of adam's own games, where
+    // the found D2 was right at once because most players find an answer to each of white's
+    // three tries after it (88% to the atari at E2, the game's own move, after which two of
+    // the natural answers fail): "we almost never want to end a problem after a single move.
+    // That should be an absolute last resort if we can't make any follow-ups. Ending after a
+    // second move can be fine, however." the try an author would show first: a real one,
+    // however routine its answer; where there is none, any move that still threatens
+    // (goingOn). END only when nothing threatens at all: the line then stays one move long
+    public static Choice afterFirst(DecisionRecord rec, ChoiceParams p, List<Point> stakes) {
+        ChoiceParams q = p.copy();
+        q.endOnObvious = false;
+        q.preparedGoesOn = false;
+        Choice real = chooseOpponent(rec, q, stakes);
+        return real.isEnd() ? goingOn(rec, p, stakes) : real;
+    }
+
     // would a small change in the numbers change this decision? engine noise between runs
     // moves scores by a fraction of a point, human policies by a few hundredths and threat
     // counts by a stone, so a decision that changes under such nudges is a close call and

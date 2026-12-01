@@ -50,6 +50,11 @@ cases_results/
 missing_variations/
 # the crawl's working folder: its index, drafts, reviews and what went to the site
 /crawl/
+# the sample the difficulty estimate is fitted on: problems read from the site and what the
+# human net plays in them (tools/difficulty_fit.py, cmd=game-diff-sample)
+/difficulty/
+# problems read from the site to hold new ones against (fromgame.twins_cache)
+/site_problems/
 
 # Local worker connection settings
 /analysis-worker-tf3.properties

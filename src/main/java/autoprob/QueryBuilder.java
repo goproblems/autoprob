@@ -191,11 +191,26 @@ public class QueryBuilder {
 	 * @return Komi value
 	 */
 	private double getKomi(Node root) {
+		return komiPoints(root.getXtra("KM"));
+	}
+
+	/**
+	 * Komi in points from an SGF's KM value, default 7.5.
+	 *
+	 * Fox writes komi in hundredths: KM[375] is 3.75 stones by Chinese counting, which is 7.5
+	 * points, and KM[650] is 6.5 points. KataGo takes komi up to 150 either way, so a value
+	 * past that is read as hundredths. Read as it stands, 375 has KataGo play every position
+	 * as lost by hundreds of points, and nothing it says about the game means anything.
+	 */
+	public static double komiPoints(String km) {
+		if (km == null || km.isBlank()) return 7.5;
+		double v;
 		try {
-			String komiStr = root.getXtra("KM");
-			return (komiStr != null) ? Double.valueOf(komiStr) : 7.5;
+			v = Double.parseDouble(km.trim());
 		} catch (NumberFormatException e) {
 			return 7.5;
 		}
+		if (Math.abs(v) > 150) v = Math.abs(v - 375) < 0.01 ? 7.5 : v / 100.0;
+		return v;
 	}
 }

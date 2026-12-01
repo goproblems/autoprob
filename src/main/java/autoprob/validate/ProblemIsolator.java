@@ -40,9 +40,36 @@ public class ProblemIsolator {
         // play even though they are far from the problem, and whose threats they are
         public List<Point> threats = new ArrayList<>();
         public int threatColor;
+        // the board people's play is asked on (the human policy net), when that is not the
+        // problem's own: the same position in other surroundings, the same side to play. a
+        // problem cut from a game is read behind walls, which is a board the net has never
+        // seen, and asked about on the game's own. null for the problem's own board
+        public Node humanRoot;
+        private final java.util.Map<Node, Node> humanNodes = new java.util.IdentityHashMap<>();
 
         public boolean isFilled(int x, int y) {
             return filledStones.board[x][y].stone != Intersection.EMPTY;
+        }
+
+        // the node of the board people's play is asked on that holds the position of a node of
+        // the problem's tree: the same moves played from humanRoot. the node itself when there
+        // is no such board, or when a move cannot be played on it
+        public Node humanNode(Node node) throws Exception {
+            if (humanRoot == null) return node;
+            if (node == problem) return humanRoot;
+            Node known = humanNodes.get(node);
+            if (known != null) return known;
+            Node out = node;
+            Point move = node.mom == null ? null : node.findMove();
+            Node mom = node.mom == null ? null : humanNode(node.mom);
+            if (move != null && mom != node.mom) {
+                Node there = mom.getChildWithMove(move);
+                boolean pass = move.x < 0 || move.x >= 19;
+                if (there == null && (pass || mom.legalMove(move))) there = mom.addBasicMove(move.x, move.y);
+                if (there != null) out = there;
+            }
+            humanNodes.put(node, out);
+            return out;
         }
     }
 

@@ -21,6 +21,11 @@ public class BalancedFortress {
     // side's per step (RegimeWalker.MAX_STEPS, 12), and seldom more than a few
     static final int EYES = 8;
 
+    // how far off balance the last fill built was, in points: what komi has to make up
+    public int imbalance;
+    // true to build without saying what was built: for trying a fill
+    public boolean quiet;
+
     // fills board, records every added stone in filled
     public void build(Board board, int gap, Board filled) {
         // bounding box of the problem stones
@@ -80,11 +85,14 @@ public class BalancedFortress {
             }
         }
         int bestSeam = best[0], bestDiff = best[2];
-        System.out.println("fortress: wall " + Intersection.color2name(wallColor)
-                + ", zone bias " + zoneBias + ", seam at " + (splitOnX ? "x" : "y") + "=" + bestSeam
-                + ", estimated imbalance " + bestDiff);
-        if (bestDiff > 100) {
-            System.out.println("WARNING: fortress fill imbalance is large, komi may not be able to compensate");
+        imbalance = bestDiff;
+        if (!quiet) {
+            System.out.println("fortress: wall " + Intersection.color2name(wallColor)
+                    + ", zone bias " + zoneBias + ", seam at " + (splitOnX ? "x" : "y") + "=" + bestSeam
+                    + ", estimated imbalance " + bestDiff);
+            if (bestDiff > 100) {
+                System.out.println("WARNING: fortress fill imbalance is large, komi may not be able to compensate");
+            }
         }
 
         for (int x = 0; x < 19; x++)

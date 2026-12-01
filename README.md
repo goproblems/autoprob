@@ -93,6 +93,49 @@ Many problems need a little touching up in an SGF editor after this stage before
 
 
 
+# Problems from games, rebuilt
+
+The stages above (scanning, extraction, path creation and the Java window) have a second
+version that uses the human policy network and the validator's tree generator, with a local
+web page in place of the window:
+
+```
+bash gotool.sh cmd=game-problems path=sample_games
+```
+
+then open http://localhost:8780/. It goes through a game for the positions where stones
+change hands with who moves first, whether or not the game's own move was a mistake; shows
+what KataGo makes of a position and what players of each rank would play there; cuts the
+problem out, to be edited with clicks; and makes its tree: the correct lines with the
+validator's generator, and the wrong moves people try, chosen by the human policy, each
+with its answer. The problem is cut as a group in its enclosure: the stones whose life is
+at stake, what lies inside with them, and the stones that shut them in, with the wall made
+whole where it was open at a corner. Before a tree is made the cut is read on its own and
+held against the same fight on the game's board, so that it is known how many first moves
+work and whether the cut is the game's problem. (A group that is not enclosed can be cut as
+an area with walls taken from the game instead, `fromgame.cut=walls`.) `cmd=game-assess`
+and `cmd=game-solve` print the same work for one position.
+
+The sgf of a finished problem carries `DIFF[<rank>]`, the level it is likely to have on the
+site: how often the human net's players of each rank would play the whole tree right,
+turned into a level by a fit to problems the site has rated. `cmd=game-diff path=<problem.sgf
+or folder>` prints that estimate for any problem with a tree.
+
+```
+bash gotool.sh cmd=game-search path=<folder of games>
+```
+
+goes through a folder of games for candidates and stops at the first one. It keeps a
+record of every game in the folder (`autoprob_search.jsonl`: what was flagged, what was
+looked at and why it was passed over), and takes up after the last game in it. In a folder
+the old search kept its place in, it starts after that place and leaves `zpos` alone.
+
+It also fixes two things that made the first version blind on recent game records: Fox
+writes komi in hundredths (`KM[375]`), which KataGo was given as 375 points, and a position
+was only found when the game's very next move lost the stones.
+
+Full details, settings and known gaps are in [docs/from-games.md](docs/from-games.md).
+
 # Redoing existing problems (validation)
 
 The `redo` command takes an existing, well crafted problem SGF, excises the correct (RIGHT) solution paths, regenerates the correct part of the solution tree from scratch with katago plus the human policy network, and scores it against the original human data. This measures how close automated path creation is to high quality human choices, especially where paths should end.

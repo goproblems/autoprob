@@ -25,7 +25,6 @@ import autoprob.validate.ProblemIsolator.IsolatedProblem;
 // from the resulting DecisionRecord without touching the engine.
 public class DecisionFeatureExtractor {
     private static final DecimalFormat df = new DecimalFormat("0.00");
-    private static final int SOLVER_CANDIDATES = 5;
     // a stone's ownership change below this is left out of a candidate's status: noise
     private static final double STATUS_FLOOR = 0.5;
     // the quick look at a scanned move is noisier: it passes on to the full measurement
@@ -41,11 +40,20 @@ public class DecisionFeatureExtractor {
     private final int passVisits;
     private final double nearDist;
     private final String[] humanRanks;
+    // the human policy kept to the points a move of the problem could be played at and scaled
+    // to add up to 1 there (redo.human_local, off by default). on a fortress board it nearly
+    // is already: nothing else is worth a move. on the board of a real game most of what
+    // people play is elsewhere, and a move every solver would find reads as one nobody plays
+    private final boolean humanLocal;
     private final boolean evaluateAlternatives;
     private final int solverCandidates; // how many plausible solver moves are played out, 0 for all
+    // how many of katago's moves are listed at a solver's turn, 0 for every move its search
+    // has (redo.katago_candidates)
+    private final int katagoCandidates;
     // analyses of positions after a solver move, by position, so the tree builder can
     // reuse them as the starting point of the opponent's decision
-    private final Map<String, KataAnalysisResult> afterCache = new HashMap<>();
+    // (several positions may be read at once, each on its own thread: RefutationGenerator)
+    private final Map<String, KataAnalysisResult> afterCache = new java.util.concurrent.ConcurrentHashMap<>();
     // when set, the scan keeps every point whose quick look does not fail outright by this
     // judge, rather than comparing with the best move
     private StatusJudge judge;
@@ -63,8 +71,10 @@ public class DecisionFeatureExtractor {
         passVisits = Integer.parseInt(props.getProperty("redo.pass_visits", "1000"));
         nearDist = Double.parseDouble(props.getProperty("redo.near_dist", "2.1"));
         humanRanks = props.getProperty("redo.human_ranks", "5k,1d").split(",");
+        humanLocal = Boolean.parseBoolean(props.getProperty("redo.human_local", "false"));
         evaluateAlternatives = Boolean.parseBoolean(props.getProperty("redo.solver_alternatives", "true"));
         solverCandidates = Integer.parseInt(props.getProperty("redo.solver_candidates", "6"));
+        katagoCandidates = Integer.parseInt(props.getProperty("redo.katago_candidates", "5"));
     }
 
     // moves near the problem, and on a ko threat pattern if the board has one: the solver
@@ -97,7 +107,7 @@ public class DecisionFeatureExtractor {
             return rec;
         }
         for (MoveInfo mi : kar.moveInfos) {
-            if (rec.candidates.size() >= SOLVER_CANDIDATES) break;
+            if (katagoCandidates > 0 && rec.candidates.size() >= katagoCandidates) break;
             CandidateFeatures c = new CandidateFeatures(rec.toMove + " " + mi.move, "katago");
             c.prior = mi.prior;
             c.visits = mi.visits;
@@ -514,9 +524,12 @@ public class DecisionFeatureExtractor {
     private List<KataAnalysisResult.Policy> blendedHumanPolicy(Node node) throws Exception {
         List<KataAnalysisResult.Policy> merged = new ArrayList<>();
         for (String rank : humanRanks) {
-            KataAnalysisResult kar = na.analyzeNode(brain, node, 1, null, rank.trim());
+            // asked on the board people's play is asked on, which is the problem's own unless
+            // the isolation names another (IsolatedProblem.humanRoot)
+            KataAnalysisResult kar = na.analyzeNode(brain, iso.humanNode(node), 1, null, rank.trim());
             if (kar.isError() || kar.humanPolicy == null) continue;
-            for (KataAnalysisResult.Policy p : kar.getTopPolicy(10, kar.humanPolicy)) {
+            List<Double> policy = humanLocal ? localShare(node, kar.humanPolicy) : kar.humanPolicy;
+            for (KataAnalysisResult.Policy p : kar.getTopPolicy(10, policy)) {
                 boolean found = false;
                 for (KataAnalysisResult.Policy m : merged) {
                     if (m.x == p.x && m.y == p.y) {
@@ -530,6 +543,21 @@ public class DecisionFeatureExtractor {
         }
         merged.sort((a, b) -> Double.compare(b.policy, a.policy));
         return merged;
+    }
+
+    // a policy kept to the empty points near the problem's stones, scaled to add up to 1 there
+    private List<Double> localShare(Node node, List<Double> policy) {
+        boolean[] local = new boolean[361];
+        double sum = 0;
+        for (int y = 0; y < 19; y++)
+            for (int x = 0; x < 19; x++) {
+                if (node.board.board[x][y].stone != Intersection.EMPTY || !isLocal(node, new Point(x, y))) continue;
+                local[x + y * 19] = true;
+                sum += Math.max(0, policy.get(x + y * 19));
+            }
+        List<Double> out = new ArrayList<>(361);
+        for (int i = 0; i < 361; i++) out.add(local[i] && sum > 0 ? Math.max(0, policy.get(i)) / sum : 0.0);
+        return out;
     }
 
     private static String fmt(Double d) {

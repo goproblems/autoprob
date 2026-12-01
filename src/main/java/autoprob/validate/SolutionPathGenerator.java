@@ -16,6 +16,7 @@ import java.util.function.Function;
 import autoprob.KataBrain;
 import autoprob.go.Intersection;
 import autoprob.go.Node;
+import autoprob.go.action.MoveAction;
 import autoprob.katastruct.KataAnalysisResult;
 import autoprob.validate.ProblemIsolator.IsolatedProblem;
 
@@ -60,7 +61,9 @@ public class SolutionPathGenerator {
     private final int visits;
     private final int visitsRoot;
     private final int maxMoves;
-    private final int maxDecisions;
+    // the tree limit. a move put in after the tree was made brings a few decisions of its own
+    // (addSolverMove)
+    private int maxDecisions;
     // whether a line on the problem's own tree goes on through a solver's move the problem
     // answers itself (see withoutRefuted)
     private final boolean throughRefuted;
@@ -196,6 +199,13 @@ public class SolutionPathGenerator {
         return deadline > 0 && System.currentTimeMillis() > deadline;
     }
 
+    // the generator's own reader of positions, for a caller that reads moves of the same tree
+    // and has no use for asking the engine twice (its analyses after a solver's move are kept
+    // by position)
+    public DecisionFeatureExtractor extractor() {
+        return extractor;
+    }
+
     // whether the tree's time is up at an opponent's turn (node, after the solver's move): the
     // line then ends on that move
     private boolean stopsForTime(Node node, List<String> at, boolean main) {
@@ -217,6 +227,81 @@ public class SolutionPathGenerator {
             result.notes.add(result.truncated + " branch" + (result.truncated == 1 ? "" : "es") + " cut short");
         }
         return result;
+    }
+
+    // a solver's move put into the finished tree at a turn that left it out, with its line made
+    // like the others'. for a caller that has found, by a reading of its own after the tree was
+    // made, that the move does not fail: one the turn's decision never measured (neither
+    // katago's search nor the human policy asked there offered it), or one it measured and
+    // dropped, for a ko in katago's line after it or as a move outside. a correct move the tree
+    // lacks is marked wrong on the site, so it goes in when it works by the measure the turn's
+    // other moves were held to (ChoiceRule.works: the life status of the best move, the lead no
+    // further behind it than status_score_margin). more: the decisions its line may take past
+    // the tree limit. the move's node, or null when it does not work by that measure, cannot be
+    // played there, or is in the tree already
+    public Node addSolverMove(Node node, String move, int more) throws Exception {
+        return addSolverMove(node, move, more, false);
+    }
+
+    // judged: the caller holds the move to a reading of its own of what the problem asks, the
+    // stones at stake ending the solver's way, and it goes in whatever it costs against the
+    // best move: a move that lives is a correct answer to "live" however small it lives. at a
+    // turn where so many moves work that each ends its line (ChoiceRule.plain), this one ends
+    // its line too
+    public Node addSolverMove(Node node, String move, int more, boolean judged) throws Exception {
+        if (result == null) throw new IllegalStateException("the tree has not been made yet");
+        Point p = Intersection.gtp2point(move.substring(2));
+        DecisionRecord rec = decided.get(DecisionFeatureExtractor.positionKey(node));
+        if (rec == null || !rec.role.equals(DecisionRecord.SOLVER) || node.getChildWithMove(p) != null || !node.legalMove(p)) return null;
+        CandidateFeatures c = extractor.measure(node, rec, move);
+        if (c == null || (!judged && !ChoiceRule.works(c, ChoiceRule.bestAfterLead(rec), params, iso.stakes, rec.toMove))) return null;
+        List<String> at = movesTo(node);
+        // the other moves that work at the turn, for the opponent's turn after this one
+        List<String> others = new ArrayList<>();
+        for (Node baby : node.babies) {
+            MoveAction ma = baby.getMoveAction();
+            if (ma != null && baby.searchForTheTruth()) {
+                others.add(IsolationRecord.colorLetter(ma.stone) + " " + Intersection.toGTPloc(ma.loc.x, ma.loc.y, 19));
+            }
+        }
+        // whether the turn's moves each end their line, as where the result is plain
+        boolean plain = params.manyWorkEnds && params.maxAnswers > 0 && others.size() > params.maxAnswers;
+        for (Node baby : node.babies) {
+            if (baby.searchForTheTruth() && !(baby.babies.isEmpty() && baby.result == Intersection.RIGHT)) plain = false;
+        }
+        Node child = node.addBasicMove(p.x, p.y);
+        // the turn's records say so too, for whoever reviews the tree
+        for (DecisionRecord made : result.decisions) {
+            if (!made.role.equals(DecisionRecord.SOLVER) || !made.at.equals(at)) continue;
+            if (made.candidate(move) == null) made.candidates.add(c);
+            if (!made.chosenMoves().contains(move)) made.alternatives.add(move);
+        }
+        System.out.println("move " + (at.size() + 1) + " (solver, put in after the tree was made): " + move.substring(2)
+                + " (lead after " + df.format(c.afterLead) + ") in " + DecisionRecord.key(at));
+        if (plain) {
+            child.result = Intersection.RIGHT;
+            return child;
+        }
+        List<String> next = new ArrayList<>(at);
+        next.add(move);
+        maxDecisions = Math.max(maxDecisions, result.decisions.size() + more);
+        enqueue(child, next, false, false, others);
+        while (!pending.isEmpty()) {
+            Turn t = pending.poll();
+            if (t.solverToMove()) solverTurn(t.node(), t.at(), t.main());
+            else opponentTurn(t.node(), t.at(), t.main(), t.others());
+        }
+        return child;
+    }
+
+    // the moves from the problem's root to a node of its tree
+    private List<String> movesTo(Node node) {
+        List<String> out = new ArrayList<>();
+        for (Node n = node; n != null && n != iso.problem; n = n.mom) {
+            MoveAction ma = n.getMoveAction();
+            if (ma != null) out.add(0, IsolationRecord.colorLetter(ma.stone) + " " + Intersection.toGTPloc(ma.loc.x, ma.loc.y, 19));
+        }
+        return out;
     }
 
     private void enqueue(Node node, List<String> at, boolean main, boolean solverToMove, List<String> others) {
@@ -357,6 +442,16 @@ public class SolutionPathGenerator {
                 + params.maxAnswers + "): it is taken back");
         DecisionRecord rec = before.rec();
         ChoiceRule.Choice response = ChoiceRule.again(rec, attempt, answers, params, iso.stakes);
+        if (response.isEnd() && firstGoesOn(before.at())) {
+            // nothing else to show after the line's first move: another try goes in, or this
+            // one again, and a try that is no real one stays whatever answers it
+            ChoiceRule.Choice on = ChoiceRule.afterFirst(rec, params, iso.stakes);
+            if (!on.isEnd()) {
+                if (!realTry(rec, on.move)) tried.remove(mom);
+                response = new ChoiceRule.Choice(on.move, on.also, on.reason + ": " + response.reason
+                        + ", but a line does not end on its first move");
+            }
+        }
         rec.chose = response.move;
         rec.alternatives = new ArrayList<>(response.also);
         rec.reason = response.reason;
@@ -512,10 +607,24 @@ public class SolutionPathGenerator {
                         + ", but the line cannot end on " + at.get(at.size() - 1).substring(2) + ", which the problem has");
             }
         }
+        // a tree that is the whole problem does not end after its first move while the opponent
+        // has anything to try there (redo.first_goes_on, ChoiceRule.afterFirst)
+        boolean stays = false;
+        if (response.isEnd() && firstGoesOn(at)) {
+            ChoiceRule.Choice on = ChoiceRule.afterFirst(opponent, params, iso.stakes);
+            if (on.isEnd()) {
+                result.notes.add("the line of " + at.get(0).substring(2) + " is one move long: after it, " + on.reason);
+            } else {
+                // a try that is no real one was put in knowing it: it is not taken back for that
+                stays = !realTry(opponent, on.move);
+                response = new ChoiceRule.Choice(on.move, on.also, on.reason + ": " + response.reason
+                        + ", but a line does not end on its first move");
+            }
+        }
         record(opponent, response);
         // a try of the generator's own can be taken back for another; the strongest move at a ko
         // is no such try
-        if (authorLine.isEmpty()) tried.put(node, new Tried(opponent, at, main));
+        if (authorLine.isEmpty() && !stays) tried.put(node, new Tried(opponent, at, main));
         if (response.isEnd()) {
             System.out.println("  " + response.reason + ": path ends after move " + moveCount);
             node.result = Intersection.RIGHT;
@@ -534,6 +643,19 @@ public class SolutionPathGenerator {
             next.add(move);
             enqueue(child, next, main && i == 0, true, null);
         }
+    }
+
+    // whether the line stands at its first move and may not end there (redo.first_goes_on): in
+    // a tree made as the whole problem, not on a line at a ko of an author's
+    private boolean firstGoesOn(List<String> at) {
+        return params.firstGoesOn && at.size() == 1 && authorLine.isEmpty();
+    }
+
+    // whether the opponent's move is a real try by the rule's own tests: few moves answer it,
+    // and someone plays it
+    private boolean realTry(DecisionRecord rec, String move) {
+        CandidateFeatures c = rec.candidate(move);
+        return c != null && ChoiceRule.realTry(c, params) && ChoiceRule.playedTry(c, params);
     }
 
     // whether the last move is one of the problem's own: an answer of its that the site's

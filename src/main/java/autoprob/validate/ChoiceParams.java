@@ -42,6 +42,10 @@ public class ChoiceParams {
     // the result is plain there. after a try of the opponent's it means the try was no real
     // one, and after an answer the line was given, each of the moves ends its line
     public boolean manyWorkEnds;
+    // whether a line goes on past its first move wherever the opponent has anything to try,
+    // however routine the answer (ChoiceRule.afterFirst): for a tree that is the whole
+    // problem, which is not to end after a single move
+    public boolean firstGoesOn;
     public int threatRegionDist;     // only count threats near the stakes; -1 counts everywhere
 
     // solution tree branching. a solver move works when it reaches the life status the best
@@ -92,6 +96,7 @@ public class ChoiceParams {
         p.preparedGoesOn = Boolean.parseBoolean(props.getProperty("redo.prepared_goes_on", "false"));
         p.solverAvoidsKo = Boolean.parseBoolean(props.getProperty("redo.solver_avoids_ko", "false"));
         p.manyWorkEnds = Boolean.parseBoolean(props.getProperty("redo.many_work_ends", "false"));
+        p.firstGoesOn = Boolean.parseBoolean(props.getProperty("redo.first_goes_on", "false"));
         // redo.threat_region_dist is not applied to live generation yet (see docs/redo.md
         // known gaps); the tuner can try it offline first
         p.threatRegionDist = -1;
@@ -133,6 +138,7 @@ public class ChoiceParams {
         p.preparedGoesOn = preparedGoesOn;
         p.solverAvoidsKo = solverAvoidsKo;
         p.manyWorkEnds = manyWorkEnds;
+        p.firstGoesOn = firstGoesOn;
         p.threatRegionDist = threatRegionDist;
         p.statusThreshold = statusThreshold;
         p.statusStones = statusStones;
@@ -172,6 +178,7 @@ public class ChoiceParams {
             case "prepared_goes_on" -> preparedGoesOn = Boolean.parseBoolean(value);
             case "solver_avoids_ko" -> solverAvoidsKo = Boolean.parseBoolean(value);
             case "many_work_ends" -> manyWorkEnds = Boolean.parseBoolean(value);
+            case "first_goes_on" -> firstGoesOn = Boolean.parseBoolean(value);
             case "threat_region_dist" -> threatRegionDist = Integer.parseInt(value);
             case "status_threshold" -> statusThreshold = Double.parseDouble(value);
             case "status_stones" -> statusStones = Integer.parseInt(value);

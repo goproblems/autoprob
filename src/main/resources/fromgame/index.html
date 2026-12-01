@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Problems from games</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Problems from games</h1>
+  <label>game <select id="games"></select></label>
+  <span class="turn">
+    <button id="prev10" title="10 moves back">&laquo;</button>
+    <button id="prev" title="one move back">&lsaquo;</button>
+    <label>after move <input id="turn" type="number" min="0" value="0"></label>
+    <span id="turns"></span>
+    <button id="next" title="one move on">&rsaquo;</button>
+    <button id="next10" title="10 moves on">&raquo;</button>
+  </span>
+  <button id="assess" class="primary">Look at this position</button>
+  <button id="scan" title="A quick look at every position of the game, for the ones where stones change hands with who moves first">Go through the game</button>
+  <span id="status"></span>
+  <div id="scanStrip"></div>
+</header>
+<main>
+  <section id="gameCol">
+    <h2>The game <small id="gameInfo"></small></h2>
+    <div id="gameBoard"></div>
+    <div class="legend">
+      <label title="The points that go to whoever moves first: in the fight the problem is about, read with both sides kept to it"><input type="radio" name="overlay" value="swing" checked> what changes hands</label>
+      <label><input type="radio" name="overlay" value="own"> who owns what</label>
+      <label><input type="radio" name="overlay" value="none"> plain</label>
+    </div>
+    <div id="verdict"></div>
+    <div id="moves"></div>
+  </section>
+  <section id="problemCol">
+    <h2>The problem <small id="problemInfo"></small></h2>
+    <div id="problemBoard"></div>
+    <div id="editBar">
+      <span class="group">room around it <button id="marginLess">&minus;</button><b id="margin"></b><button id="marginMore">+</button></span>
+      <span class="group">a click on an empty point adds
+        <label><input type="radio" name="add" value="B" checked> black</label>
+        <label><input type="radio" name="add" value="W"> white</label></span>
+      <button id="reset">cut it again</button>
+      <label id="showFrameLabel" title="The whole board the problem is read on when it is read on its own: its walls, and what stands behind them"><input id="showFrame" type="checkbox"> what stands behind the walls</label>
+      <button id="recheck" title="Read the problem as it is now on its own, and hold its first moves against the game's board. A minute or two">Check the cut</button>
+      <label title="Mark the first moves that were tried on the board: green where one works on its own, red where it fails"><input id="showMoves" type="checkbox" checked> mark the first moves</label>
+    </div>
+    <div id="cutNotes"></div>
+    <div id="cutCheck"></div>
+    <div id="solveBar">
+      <button id="solve" class="primary">Make the tree</button>
+      <button id="stop">Stop</button>
+      <label title="Read the problem on its own, behind the walls the game gives it, as it is drawn and saved; or on the game's own board, with the rest of the game around it">read it
+        <select id="frame"><option value="standalone">on its own</option><option value="game">on the game's board</option></select></label>
+      <label title="How much is read: quick for a first look, thorough also tries every point near the stones at stake as a first move">
+        <select id="depth"><option value="quick">quick</option><option value="normal" selected>normal</option><option value="thorough">thorough</option></select></label>
+      <label><input id="wrong" type="checkbox" checked> wrong moves</label>
+      <label title="Read the tree's first moves on the other board too: on the game's board when the tree was read on the problem alone, and the other way about. Where a move comes out differently, the problem as cut is not the game's. About a minute more"><input id="check" type="checkbox" checked> check the other way</label>
+    </div>
+    <div id="nav"></div>
+    <div id="nodeFacts"></div>
+  </section>
+  <section id="treeCol">
+    <h2>The tree <small id="treeInfo"></small></h2>
+    <div id="summary"></div>
+    <div id="tree"></div>
+    <details id="sgfBox"><summary>sgf</summary>
+      <button id="save">Save the sgf</button> <span id="saved"></span>
+      <textarea id="sgf" readonly rows="6"></textarea>
+    </details>
+    <details id="logBox" open><summary>log</summary><pre id="log"></pre></details>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

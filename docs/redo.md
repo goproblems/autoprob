@@ -456,6 +456,7 @@ All `redo.*` settings live in `config.properties` with comments. Summary:
 | `redo.min_response_prior` | 0.02 | Minimum prior for a low-visit KataGo candidate |
 | `redo.min_human_policy` | 0.03 | Minimum human policy for a human candidate, the solver's moves and the opponent's tries alike |
 | `redo.human_ranks` | `5k,1d` | Human SL ranks blended for human policy |
+| `redo.human_local` | false | Keep the human policy to the points near the problem's stones, scaled to add up to 1 there. Nothing changes on a fortress board, where nothing else is worth a move; trees of problems from games turn it on when they are read on the game's own board, where most of what people play is elsewhere ([from-games.md](from-games.md)) |
 | `redo.human_threat_extends` | true | Include human-natural moves as candidates |
 | `redo.near_dist` | 2.1 | Analysis restricted to moves this close to real stones |
 | `redo.max_moves` | 20 | Truncate a line after this many moves |

@@ -610,6 +610,49 @@ class ChoiceRuleTest {
     }
 
     @Test
+    void aLineDoesNotEndOnItsFirstMoveWhileAnythingCanFollow() {
+        // a problem made from a game, after the found B D2: white's atari at E2 (the game's own
+        // move) and D1 each have an answer most players find, and B1 is answered by six moves,
+        // so the line would end there with D2 right at once
+        CandidateFeatures e2 = cand("W E2", "katago", 0.05, 400, 0.50, 0.69, 11, 0);
+        e2.humanAnswers = 0.88;
+        e2.answerPriors = 0.95;
+        e2.answers = 2;
+        CandidateFeatures d1 = cand("W D1", "human", 0.0, 0, 0.44, 0.03, 11, 0);
+        d1.humanAnswers = 0.92;
+        d1.answerPriors = 0.90;
+        d1.answers = 3;
+        CandidateFeatures b1 = cand("W B1", "katago", 0.01, 300, 0.03, 0.0, 11, 0);
+        b1.humanAnswers = 1.0;
+        b1.answerPriors = 1.0;
+        b1.answers = 6;
+        CandidateFeatures c1 = cand("W C1", "katago", 0.0, 300, 0.0, 0.01, 0, 0);
+        DecisionRecord rec = opponent(b1, e2, d1, c1);
+        ChoiceParams p = params("routine_summed", "true", "many_work_ends", "true", "min_human_try", "0.1");
+        ChoiceRule.Choice end = ChoiceRule.chooseOpponent(rec, p, STAKES);
+        assertTrue(end.isEnd());
+        assertTrue(end.reason.startsWith("only routine tries remain"), end.reason);
+        // after a line's first move the real try goes in all the same, the one a human plays
+        assertEquals("W E2", ChoiceRule.afterFirst(rec, p, STAKES).move);
+        // with no real try left (each answered by more moves than a real try leaves), a move
+        // that still threatens serves
+        e2.answers = 5;
+        d1.answers = 4;
+        ChoiceRule.Choice none = ChoiceRule.chooseOpponent(rec, p, STAKES);
+        assertTrue(none.isEnd());
+        assertTrue(none.reason.startsWith("no testing threat remains"), none.reason);
+        assertEquals("W E2", ChoiceRule.afterFirst(rec, p, STAKES).move);
+        // only where nothing threatens at all does the line stay one move long
+        assertTrue(ChoiceRule.afterFirst(opponent(c1), p, STAKES).isEnd());
+        // and the settings the line is generated with are left as they were
+        assertTrue(p.endOnObvious);
+        assertEquals(3, p.maxAnswers);
+        assertEquals(0.1, p.minHumanTry);
+        assertFalse(p.firstGoesOn); // off unless asked for: the validator's lines end as before
+        assertTrue(params("first_goes_on", "true").firstGoesOn);
+    }
+
+    @Test
     void extraOpponentBranchesFollowTheCriterion() {
         ChoiceRule.Choice choice = ChoiceRule.chooseOpponent(gp721(), params("opponent_branches", "2"), STAKES);
         assertEquals("W F1", choice.move);

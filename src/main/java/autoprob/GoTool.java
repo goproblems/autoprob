@@ -108,6 +108,22 @@ public class GoTool {
             new autoprob.validate.LineEndStudy(props).run();
         } else if (command.equals("crawl-replay")) {
             new autoprob.validate.CrawlReplay(props).run();
+        } else if (command.equals("game-assess")) {
+            new autoprob.fromgame.GameProblems(props).assess();
+        } else if (command.equals("game-solve")) {
+            new autoprob.fromgame.GameProblems(props).solve();
+        } else if (command.equals("game-search")) {
+            new autoprob.fromgame.GameSearch(props).run();
+        } else if (command.equals("game-try")) {
+            new autoprob.fromgame.GameProblems(props).tryMoves();
+        } else if (command.equals("game-twins")) {
+            new autoprob.fromgame.GameProblems(props).twins();
+        } else if (command.equals("game-diff")) {
+            new autoprob.fromgame.GameProblems(props).diff();
+        } else if (command.equals("game-diff-sample")) {
+            new autoprob.fromgame.DifficultySample(props).run();
+        } else if (command.equals("game-problems")) {
+            new autoprob.fromgame.GameProblemServer(props).run();
         } else {
             throw new RuntimeException("unknown command: " + command);
         }

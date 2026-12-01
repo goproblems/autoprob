@@ -224,10 +224,15 @@ public class KataBrain {
 		String qjson = gson.toJson(query, KataQuery.class);
 		// System.out.println("KENG (" + "x" + ") moves: " + query.moves.size() + ", visits: " + query.maxVisits + ", query: " + qjson);
 		
-		PrintWriter pw = new PrintWriter(process.getOutputStream());
-		pw.println(qjson);
-		pw.flush();
+		// one query at a time on the pipe: callers on several threads each write a whole line
+		synchronized (sendLock) {
+			PrintWriter pw = new PrintWriter(process.getOutputStream());
+			pw.println(qjson);
+			pw.flush();
+		}
 	}
+
+	private final Object sendLock = new Object();
 
 	/**
 	 * Waits for a KataGo result. Timeout is read from props (kata.query.timeout.ms).

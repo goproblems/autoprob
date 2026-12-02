@@ -971,7 +971,7 @@ public class Analysis {
         if (fallback != null) {
             return Integer.parseInt(fallback);
         }
-        return 1000;
+        return 200;
     }
 
     /**

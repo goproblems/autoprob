@@ -90,7 +90,7 @@ public class AnalysisConfig {
         c.minStrongPlayerPolicy = Double.parseDouble(props.getProperty("scenario.min_strong_player_policy", "0.5"));
         c.allowFallbackOutsideArea = Boolean.parseBoolean(props.getProperty("scenario.allow_fallback_outside_area", "false"));
         c.detectKo = Boolean.parseBoolean(props.getProperty("scenario.detect_ko", "true"));
-        c.passMoveVisits = Integer.parseInt(props.getProperty("scenario.pass_move_visits", "200"));
+        c.passMoveVisits = Integer.parseInt(props.getProperty("scenario.pass_move_visits", "100"));
         c.precalculationMaxDepth = Integer.parseInt(props.getProperty("scenario.precalculation_max_depth", "20"));
         c.precalculationMaxNodes = Integer.parseInt(props.getProperty("scenario.precalculation_max_nodes", "3000"));
         c.precalculationBatchSize = Integer.parseInt(props.getProperty("scenario.precalculation_batch_size", "10"));

@@ -117,7 +117,7 @@ public class ReviewAnalysis {
         JsonArray moves = new JsonArray();
         List<MoveInfo> candidates = result.moveInfos == null ? new ArrayList<>() : new ArrayList<>(result.moveInfos);
         candidates.sort(Comparator.comparingInt(move -> move.order == null ? Integer.MAX_VALUE : move.order));
-        for (MoveInfo move : candidates.subList(0, Math.min(10, candidates.size()))) {
+        for (MoveInfo move : candidates) {
             if (move.move == null || move.move.isBlank()) throw new IllegalStateException("Missing candidate move");
             JsonObject item = new JsonObject();
             item.addProperty("move", move.move);

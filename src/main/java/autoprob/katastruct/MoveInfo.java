@@ -53,6 +53,11 @@ public class MoveInfo {
 	@SerializedName("weight")
 	@Expose
 	public Double weight;
+	public List<Long> pvVisits;
+	public List<Long> pvEdgeVisits;
+	public List<Double> ownership;
+	public List<Double> ownershipStdev;
+	public Double noResultValue;
 
 	@Override
 	public String toString() {

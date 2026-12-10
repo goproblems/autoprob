@@ -135,7 +135,7 @@ public final class JosekiTaskAdapter {
         return values;
     }
 
-    private record ScopedQueryResult(KataAnalysisResult analysis, double policyMass, String configHash) {}
+    private record ScopedQueryResult(KataAnalysisResult analysis, double policyMass, String configHash, double komi) {}
     private final Map<String, ScopedQueryResult> scopedQueryCache = new HashMap<>();
 
     private List<JosekiAnalysisResultData> analyzeNode(
@@ -258,7 +258,7 @@ public final class JosekiTaskAdapter {
         result.policyMass = currentQueryResult.policyMass();
         result.visits = moveInfo == null ? null : moveInfo.visits;
         result.moveOrder = moveInfo == null ? null : moveInfo.order;
-        result.extraInfo = buildExtraInfo(scope, parentScore, score, moverScoreDelta);
+        result.extraInfo = buildExtraInfo(scope, parentScore, score, moverScoreDelta, currentQueryResult.komi());
         result.analysis = gson.toJson(currentResult);
         result.analysisConfigHash = currentQueryResult.configHash();
         System.out.println("Joseki node " + formatPath(path)
@@ -302,7 +302,7 @@ public final class JosekiTaskAdapter {
         double policyMass = scope == AnalysisScope.GLOBAL
             ? 1.0
             : calculatePolicyMass(result.policy, allowedMoves);
-        ScopedQueryResult scopedResult = new ScopedQueryResult(result, policyMass, configHash);
+        ScopedQueryResult scopedResult = new ScopedQueryResult(result, policyMass, configHash, query.komi);
         scopedQueryCache.put(configHash, scopedResult);
         return scopedResult;
     }
@@ -695,14 +695,14 @@ public final class JosekiTaskAdapter {
         return delta;
     }
 
-    private String buildExtraInfo(AnalysisScope scope, Double parentScore, double score, Double moverScoreDelta) {
+    private String buildExtraInfo(AnalysisScope scope, Double parentScore, double score, Double moverScoreDelta, double komi) {
         Map<String, Object> info = new HashMap<>();
         info.put("clientVersion", CLIENT_VERSION);
         info.put("scope", scope.value);
         info.put("parentScore", parentScore);
         info.put("score", score);
         info.put("moverScoreDelta", moverScoreDelta);
-        info.put("komi", props.getProperty("joseki.komi", "6.5"));
+        info.put("komi", Double.toString(komi));
         return gson.toJson(info);
     }
 

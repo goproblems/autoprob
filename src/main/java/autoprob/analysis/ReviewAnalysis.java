@@ -104,6 +104,10 @@ public class ReviewAnalysis {
     }
 
     JsonObject normalize(KataAnalysisResult result, int turn, int boardSize) {
+        return normalize(result, turn, boardSize, null);
+    }
+
+    JsonObject normalize(KataAnalysisResult result, int turn, int boardSize, Integer continuationLength) {
         if (result.turnNumber == null || result.turnNumber != turn
             || !("B".equals(result.rootInfo.currentPlayer) || "W".equals(result.rootInfo.currentPlayer))) {
             throw new IllegalStateException("KataGo returned invalid position metadata");
@@ -115,6 +119,8 @@ public class ReviewAnalysis {
         position.addProperty("scoreLead", finite(result.rootInfo.scoreLead));
         position.addProperty("visits", visits(result.rootInfo.visits));
         JsonArray moves = new JsonArray();
+        int pvLimit = continuationLength == null ? 30 : continuationLength + 1;
+        int boardPoints = boardSize * boardSize;
         List<MoveInfo> candidates = result.moveInfos == null ? new ArrayList<>() : new ArrayList<>(result.moveInfos);
         candidates.sort(Comparator.comparingInt(move -> move.order == null ? Integer.MAX_VALUE : move.order));
         for (MoveInfo move : candidates) {
@@ -125,24 +131,39 @@ public class ReviewAnalysis {
             item.addProperty("scoreLead", finite(move.scoreLead));
             item.addProperty("visits", visits(move.visits));
             item.addProperty("prior", probability(move.prior));
-            item.add("pv", gson.toJsonTree(move.pv == null ? List.of() : move.pv.subList(0, Math.min(30, move.pv.size()))));
+            List<String> pv = move.pv == null ? List.of() : move.pv.subList(0, Math.min(pvLimit, move.pv.size()));
+            item.add("pv", gson.toJsonTree(pv));
+            if (move.pvVisits != null) item.add("pvVisits", gson.toJsonTree(move.pvVisits.subList(0, pv.size())));
+            if (move.pvEdgeVisits != null) item.add("pvEdgeVisits", gson.toJsonTree(move.pvEdgeVisits.subList(0, pv.size())));
             if (move.order != null) item.addProperty("order", move.order);
+            if (move.noResultValue != null) item.addProperty("noResultValue", probability(move.noResultValue));
+            addBoardValues(item, "ownership", move.ownership, boardPoints, -1);
+            addBoardValues(item, "ownershipStdev", move.ownershipStdev, boardPoints, 0);
             moves.add(item);
         }
         position.add("moveInfos", moves);
-        if (result.ownership != null) {
-            if (result.ownership.size() != boardSize * boardSize) throw new IllegalStateException("Invalid ownership size");
-            for (Double ownership : result.ownership) {
-                if (finite(ownership) < -1 || ownership > 1) throw new IllegalStateException("Invalid ownership value");
-            }
-            position.add("ownership", gson.toJsonTree(result.ownership));
-        }
+        addBoardValues(position, "policy", result.policy, boardPoints + 1, -1);
+        addBoardValues(position, "ownership", result.ownership, boardPoints, -1);
+        addBoardValues(position, "ownershipStdev", result.ownershipStdev, boardPoints, 0);
         return position;
     }
 
+    private void addBoardValues(JsonObject output, String field, List<Double> values, int length, double min) {
+        if (values == null) return;
+        if (values.size() != length) throw new IllegalStateException("Invalid " + field + " size");
+        for (Double value : values) {
+            if (finite(value) < min || value > 1) throw new IllegalStateException("Invalid " + field + " value");
+        }
+        output.add(field, gson.toJsonTree(values));
+    }
+
     JsonObject envelope(List<JsonObject> positions, AnalysisKataBrain brain) {
+        return envelope(positions, brain, "black");
+    }
+
+    JsonObject envelope(List<JsonObject> positions, AnalysisKataBrain brain, String perspective) {
         JsonObject result = new JsonObject();
-        result.addProperty("perspective", "black");
+        result.addProperty("perspective", perspective);
         result.addProperty("model", new File(brain.modelPath).getName());
         result.add("positions", gson.toJsonTree(positions));
         return result;

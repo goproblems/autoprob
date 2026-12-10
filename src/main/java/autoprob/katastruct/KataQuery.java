@@ -36,7 +36,11 @@ public class KataQuery {
 	public Boolean includeOwnership;
 	public Boolean includeOwnershipStdev;
 	public Boolean includeMovesOwnership;
+	public Boolean includeMovesOwnershipStdev;
 	public Boolean includePolicy;
+	public Boolean includePVVisits;
+	public Boolean includeNoResultValue;
+	public Integer analysisPVLen;
 
     public Double reportDuringSearchEvery;
 
@@ -73,6 +77,8 @@ public class KataQuery {
 	@SerializedName("focusMoves")
 	@Expose
 	public List<String> focusMoves = null;
+	public List<Double> focusWeights;
+	public Double focusProb;
 
 	// overrideSettings (object): Optional. Specify any number of "paramName":value entries in this object to override those params from command line CONFIG_FILE for this query. Most search parameters can be overriden: cpuctExploration, winLossUtilityFactor, etc.
 	// just support: humanSLProfile (string). Set the human-like play that KataGo should imitate.
@@ -82,6 +88,7 @@ public class KataQuery {
 
 	public static class OverrideSettings {
         public Double maxTime;
+        public String reportAnalysisWinratesAs;
 		@SerializedName("humanSLProfile")
 		@Expose
 		public String humanSLProfile;

@@ -27,7 +27,10 @@ bash gotool.sh cmd=game-solve  path=<game.sgf> [turn=132] [depth=quick] [frame=s
 `tree=false` prints the cut alone, and with `probe=true` how the cut reads on its own, held
 against the game (section 5): the way to look at an extraction without making a tree. A
 cut that checks as a problem has the group's own dead stones that lie apart from it left
-out (section 5c); `fromgame.tidy=false` keeps the cut as first made.
+out (section 5c); `fromgame.tidy=false` keeps the cut as first made. It is then made simpler
+(section 5e): stones of the group's that hold no liberty of their own become stones of the
+wall. `fromgame.simplify=false` leaves that out, and `tree=false simpler=true` prints what
+the rule would make of a cut without checking it.
 
 ```
 bash gotool.sh cmd=game-try path=<game.sgf> try=A16,B17 [visits=4000] [take=D18] [put=WB18]
@@ -231,19 +234,25 @@ The aim is not the fewest stones that would do. In the user's words there is "a 
 between making a clear problem without extra cutting points and having completely
 unnecessary stones". So a stone of the game's on the wall's side stays when it
 
-- touches the inside, a corner counting (within one point of it): the stone at a corner is
-  what makes two wall stones one chain;
-- touches an opening of the wall the same way (an empty point outside that is next to the
-  inside): the stones round an opening are what bounds it;
+- lies against the inside: next to a point of it along a line;
+- stands at a corner of the inside with a stone of the wall between (of the two points next
+  to both it and that inside point, one holds a wall stone): the stone at a corner is what
+  makes two wall stones one chain;
+- takes the wall one stone on past an opening (an empty point outside that is next to the
+  inside): it stands at a corner of the opening with a needed stone between. P12 at
+  `2019-04-01-123` is one, and the problem the user made by hand from that position has it;
 - stands round a point of the wall's own that the defender cannot play at, which joins the
   stones round it as surely as a stone would. D9 at the first sample is all that keeps Black
-  out of D10, between two stones of the wall;
+  out of D10, between two stones of the wall. Two of the stones round such a point have to be
+  needed already: a point with one needed stone beside it joins nothing;
 - holds such stones together (without it they would be one chain no longer);
 - or leaves its chain with fewer than `fromgame.trim_liberties` (4) liberties when it goes.
 
-The inside here is the pocket and the empty points shut in with it. The stones the problem
-was given (corner stones, stones put in by hand) are never left out. What goes is said in a
-note. Held against the three problems the user made by hand from sample positions, this
+The inside here is the pocket and the empty points shut in with it by stones the wall
+needs: a stone that touches nothing but such a region does not make it one. Which stones
+are needed and what is shut in depend on each other, so both are grown together until
+nothing changes. The stones the problem was given (corner stones, stones put in by hand) are
+never left out. What goes is said in a note. Held against the three problems the user made by hand from sample positions, this
 leaves out ten stones, none of which the hand-made problems have (H11 at `2010-01-24-9`;
 D15, D14, D13, D12, F8, N10 and S12 at `2010-01-24-91`; H7 and N11 at `2019-04-01-123`), and
 keeps every stone of the game's that they have. A first version that went by touching the
@@ -253,6 +262,21 @@ else, at `2010-02-23-290` O13 and P11.
 The rule goes by where a stone stands, and whether the problem reads the same without it
 is for the check to find: when the cut does not read as the game does, it is checked again
 with those stones back, and they stay when it reads better with them.
+
+**The first three rules were wider until 2026-12-10.** Any stone within one point of the
+inside stayed, any stone within one point of an opening, and every stone counted for
+shutting a region in. At the cut of `2010-02-25-272` after move 181 that kept three white
+stones two lines below the wall. The edge point T6 is inside, since KataGo's line plays
+there. S5 stands at its corner with nothing between, the three points Q6 R6 S6 lay "shut in"
+between the wall, T6 and the row below, and so Q5, R5 and S5 lay against the inside. The
+user, of that cut: "all the white stones on row 5 can be removed, and maybe a couple above
+it too. It just simplifies the problem without any downside." By the rules as they are now
+none of the three is needed. Over the 38 saved positions (the samples and the candidates of
+the search) 18 cuts lose stones, 40 in all (1,560 to 1,520): most one to three, the cut of
+`2010-02-25-277` five and that of `2010-02-25-29` eight. The three problems made by hand
+keep every stone of the game's they had before; `2010-02-23-247` now leaves out F10 and
+G10 beside L12. `fromgame.trim_corner=any`, `fromgame.trim_opening=corner`,
+`fromgame.trim_shut_in=any` and `fromgame.trim_point_stones=1` are the rules as they were.
 
 **Stones of the group's side that are no part of the problem** can be named
 (`fromgame.without=L16,L15,...`; on the page `POST /api/without?stones=...`, for the game
@@ -265,8 +289,9 @@ of White's wall (L16, L15, M15, M13, O14) came in that way, with a dozen empty p
 them and eight white stones that enclosed nothing else; the user: "there are those few
 black stones on the outside that don't seem relevant. Check if the problem holds if they
 are removed". It held: 38 stones for 51, the same first moves on both boards at 4,000
-visits. Taking the stones out with a click (or `take=`) does not do this: the points they
-stood among stay inside, are tried at every turn of a tree and keep the frame away.
+visits. Taking the stones out with a click (or `take=`) does not do this: the cut is not
+made again, and the wall stones that only those stones brought in stay (section 5d says what
+a change by hand does do to the inside).
 Named this way the cut comes out with one stone of the wall's own at L16, where two wall
 stones met at a corner across a stone of the group; a black move there never works (read
 after each of White's tries), and the problem was made without it, as the user had seen it.
@@ -274,7 +299,10 @@ Such stones are now found without being named, where they are dead whatever is p
 lie apart from the group (section 5c): those five are. Naming is for the rest.
 
 No engine is asked for the cut itself, so every stone can be changed with a click: a stone
-goes, a faint stone of the game comes in, an empty point gets a new stone.
+goes, a faint stone of the game comes in, an empty point gets a new stone. A click cannot put
+a stone of the other colour where the game has one (there it only hides the game's stone or
+shows it again). That takes the two by name, the stone taken first: `take=M16 put=BM16` for
+`cmd=game-try` and `cmd=game-solve`, and `POST /api/edit?take=M16&put=BM16` on the page.
 
 ### 5. Checking the cut (`CutCheck`)
 
@@ -502,6 +530,155 @@ The lesson for a wall stone: a stone that closes a gap also takes a liberty from
 the solver captures beside it. A wall stone put into a problem is to be read with the
 opponent winning every ko before it is kept.
 
+**In a tree, a first move that is only a ko beside a clean one is a wrong move** (since
+2026-12-08, `ProblemBuilder.unclean`). The site ranks a clean result ahead of a ko, so such
+a move is not an answer. The tree's generator cannot see that: its readings are KataGo's on
+the board without threats, and it took the move for a second answer. The cut from
+`2010-02-25-18` after move 226 showed it. Black's T14 kills. T13, which 26% of 10k players
+and 39% of 5k players pick, comes to a ko after White's T14: Black takes at S14 and White
+takes back at S13 after a threat. The first tree made of it had T13 T14 S14 T15 T17 as its
+second correct line, with White giving the ko up at T15, under the note that T13 is not
+clean, and was rated 12k with T13 counted as solving it.
+
+So the rows the check has read (above) go to the tree's builder, which reads the same way any
+first move of its correct tree that they lack, once the tree has more than one. A first move
+that is short of clean, while another is clean, comes out of the correct tree with its lines
+and goes in as a wrong move with the answer the reading names; its line goes on from there
+like any wrong line (section 8). The tree's notes say which move, and the warning "NOT
+CLEAN" is kept for a move that stays in as correct.
+
+**The capture that takes the ko ends its line under the comment "only ko"** (the same day).
+A wrong line's tries leave out a move that takes a ko (section 8), so the tree first made
+this way had T13 T14 with two tries under it (Q17, T17) and no S14. A move the file lacks is
+off the path on the site, not a wrong move, so the solver who played T13 and took the ko was
+told nothing. The user, shown that tree: "we could add S14 to the tree along with the moves
+you already put. We put a comment there saying "only ko" and end the branch." So when the
+move is a ko (not a seki, not a failure) and the classifier's line goes move, answer and
+then a solver's move that takes a ko on the board, that capture goes in under the answer,
+ahead of the tries, with `C[only ko]` and nothing after it
+(`RefutationGenerator.wrongWith`). The file for 18 has `;B[sg];W[sf]` followed by
+`(;B[rf]C[only ko])` and the two tries. A ko that the opponent takes first gets no comment:
+the line is then as any wrong line is.
+
+**Where the capture comes later, the line goes in up to it** (since the evening of
+2026-12-08). The cut of `2010-02-25-232` with its top made simple (section 5d) has three
+first moves that are only a ko, and none reaches it at once: R13 S13 S12 R14 T13 T14, and
+then Black's S14 takes. The tree first made of it had R13 S13 with nothing under it and a
+note that S12 does not fail there, which is the ko unsaid. So the classifier's line is
+followed for as long as it names points of the board (it leaves the board where the side
+that wins the kos makes its exchange elsewhere), and it goes in under the answer up to the
+first move of the solver's that takes a ko on the board, which gets the comment
+(`ProblemBuilder.koLine`, `RefutationGenerator.wrongWith`). That tree now has
+R13 S13 S12 R14 T13 T14 S14, T13 S13 S12 T14 R13 R14 S14 and S12 S13 R13 R14 T13 T14 S14, each
+ending in `C[only ko]`. With no such capture on the line nothing goes in. 18's file is the
+same as before: there the first move after the answer is the capture.
+
+**A move found by trying every point is read for a ko before its lines are followed**
+(the same evening, `ProblemBuilder.koMove`). The tree's generator took only S13 at that
+cut. R13, T13 and S12 came in afterwards as moves that do not fail (section 8a), each was
+followed like a correct move, every point tried at every turn of its lines, and the last
+look (`unclean`) then took all three out again: 26 minutes had gone when the build was
+stopped, with the three still in. Read as each is about to go in, they go in as wrong moves
+at once, and the tree is made in 6 minutes (18 s from the answers kept). The rule is the
+one above: a move of the tree has to be clean where another move of its turn is, and the
+move short of that is a wrong move.
+
+**Every turn of the correct tree with more than one move is read that way, not the first
+alone** (since the late evening of 2026-12-08). The same cut showed why. After S13 White
+answers R13, and the tree had 18 of the 23 points there as correct third moves, since each
+works on KataGo's board. Read one by one with White winning every ko, seven are clean (S14,
+Q13, R14, S12, Q12, Q14, S11) and eleven are only a ko: P12 and every move in the corner and
+on the edge (S16 to S19, T13 to T18). After each of those White plays S14, and after Q13 Q14
+Black's capture at R14 is a ko. A tree checked at its first move alone called eleven moves
+correct that give a clean kill away.
+
+`CutCheck.levels(e, path, moves)` reads moves at any turn: the path is played out in the
+problem's file ahead of the moves asked about, and the line the classifier gives back is cut
+down to begin at the move and its answer, as a first move's does. `unclean` goes through the
+correct tree's turns from the first one down, and `koMove` reads each move found by trying
+every point as it is about to go in, at whatever turn, so that the lines of a ko move are
+never followed. A move that is only a ko goes in at its turn as a wrong move with the answer
+and the line to the capture, as a first move does. For S16 the file has, under
+`;B[rg];W[qg]`, the branch `(;B[rd];W[rf](;B[pg];W[pf];B[qf]C[only ko])` and one more try.
+That tree now has 7 correct lines and 14 lines ending in `C[only ko]`, three from the first
+move and eleven from the third; 9 of the 20 wrong first moves it had are gone with them
+(moves under 1% at every rank, which were in only as moves of the answer played too soon).
+
+**The solver's moves on the way to the capture are read too, each at its own turn** (since
+2026-12-09, `ProblemBuilder.certain`). The classifier's line for a move that is only a ko
+comes from the walk the opponent wins every ko on, which the solver loses. On it the
+opponent is content with a ko it wins, a clean life counting no more, and the solver's moves
+are KataGo's choice in a lost position: nothing says that the opponent, where the tree has it
+play into the ko, could not live outright. The user, of the tree above: "There's also a
+weird issue where White makes a ko where they could make a clean life in some paths. for
+example r13, s13, s12. next white can t13 for clean life instead of r14".
+
+That line stands. After R13 S13 S12 White's T13 is answered by T15 on the edge, which is
+clean with White winning every ko (47 s) and works at 4,000 and at 20,000 visits; White's
+R14, S16, T16, T14 and S14 after it were each read (Black's S16, or S14 against S16, and
+where White captures at T14 Black takes three stones back at S14). Black's S14, T14 and R14
+in place of T15 were read as well, and fail. The user, shown the line: "Oh, it looks like I
+was wrong about the T15 move then. I didn't see that sequence." And S12, read at its turn
+after R13 S13, is only a ko, so White has no clean life after it by the classifier's own
+reading.
+
+What the question showed is that nothing had read S12 there: the first move's verdict says
+White has no clean life after R13 with Black playing well, not after each move KataGo chose
+for Black further down. So the line is walked from the answer on, for five moves of the
+solver's at most (`KO_WAY`):
+
+- a capture of a ko on the board that is the line's next move ends it, as before;
+- any other capture of a ko the solver has there is read at its turn, and taken where it
+  reads as only a ko: the ko is on the board, and the line need not go round it;
+- else the line's next move is read at its turn. Only a ko: it goes in with the answer of its
+  own reading, and the walk goes on along that reading's line. Anything else (it fails, so
+  the opponent lives outright after it; or it is clean, so the line is no line to a ko): the
+  line is left out, the first move stays with its answer alone, and the tree's notes say so
+  under "NO KO LINE";
+- a reading the tree's time has no room for leaves the line as it was and the tree "NOT
+  COMPLETE", with the count of such moves.
+
+The second point is there for P12 at the third move of that tree. Its line was P12 S14 Q13
+Q14 P14, an exchange elsewhere, S12 R14: KataGo took two stones at P14 before going back for
+the ko, and the line left the board before any capture. Read along the line alone, P12 went
+in without its "only ko" line, and the tree's check then noted that P12 S14 Q13 "does not
+fail". The capture at R14 is on the board after P12 S14 Q13 Q14 and is only a ko there, so
+the line is P12 S14 Q13 Q14 R14, as for the other ten third moves. All 14 lines of that tree
+stand, each move on them read. No line has come out under "NO KO LINE" yet.
+
+What it costs, and where it stops:
+
+- a minute or so a move, one after the other: the 18 moves of that turn took 18 minutes, and
+  the tree 21 minutes instead of 6 (98 to 210 s from the answers kept);
+- the moves on the way to a capture are one or two readings more for each move that is only
+  a ko, one to two and a half minutes each: about 17 for the 14 ko moves of that tree, which
+  is half an hour on a fresh build (69 minutes in all with the user's crawl running beside
+  it; 140 to 367 s from the answers kept);
+- a turn with one move is not read. The move above it was read with the answers to it, a
+  clean move has a clean way on, and with one move at the turn that move is it. Reading every
+  turn would be a minute for every move of the correct tree;
+- the one exception is a first move that is the only one and has no reading from the cut's
+  check (a cut changed by hand, below): it is read, so that a problem whose one answer is
+  only a ko says so;
+- below the first move, a turn where no move is clean, or a ko move whose answer cannot be
+  played, stays as it is under a note that begins "NOT CLEAN";
+- when the tree's time runs out before a turn is read, no move of that turn comes out, and
+  the tree is "NOT COMPLETE" with the count of moves not read.
+
+Three limits, on purpose:
+
+- a move comes out only on the classifier's reading, never on a guess from the shape or from
+  KataGo's line: a valid answer taken out is the worse mistake;
+- with no clean first move the position is a ko as it stands. The tree is left as it is,
+  under "NOT CLEAN" (a search passes such a cut over before a tree is ever made);
+- a turn with one move is not read (above). A ko below such a move is still found by hand
+  (Known gaps).
+
+`unclean` and `koMove` read the first moves themselves when the cut's check handed none in,
+which is the case for a cut changed by hand: its check says "NOT the game's" as soon as a
+move works on it that does not work in the game, and levels are only asked of a cut that
+checks as the game's problem.
+
 **The reading is done behind the frame the cut itself is read behind** (since 2026-11-30).
 The classifier isolates a problem as the validator does, with four lines of room round it,
 and a large cut cannot be balanced with those (section 5). The 52-stone cut from
@@ -517,11 +694,11 @@ largest komi was the first problem's 138).
 candidate was (2026-11-30): the tree's sgf as the problem, each move it accepts as a case of
 `cmd=levels` at its position, and `redo.gap=1` for the frame's room. It has 16 accepted
 moves at its 10 solver's turns, and every one came out clean, 37 to 114 s a move and a
-quarter of an hour in all. That is done by hand so far: the tree's own making does not ask
-it.
+quarter of an hour in all. That was done by hand then. Since 2026-12-08 the tree's own
+making reads every turn that has more than one move (above); reading the rest by hand is
+still the way to be sure of a turn with one.
 
-What this does not cover is in the known gaps: only the first moves are read this way by
-the tool itself.
+What this does not cover is in the known gaps.
 
 ### 5c. Leaving out what is no part of the problem (`Clutter`, `CutCheck.tidy`)
 
@@ -604,6 +781,301 @@ out show as faint stones of the game, a note names them, an empty `POST /api/wit
 puts them back, and "Check the cut" checks the cut as it stands. `cmd=game-solve` (for a
 tree, or with `probe=true`), `cmd=game-try` and `cmd=game-twins` work on the cut as tidied
 and print the cut as it was first made; `fromgame.tidy=false` leaves it as made.
+
+### 5d. A cut made simpler by hand (`GameProblems.edit`, `Extraction.remember`, `Extraction.mend`)
+
+The cut keeps the game's stones wherever its rules say they bear on the problem, so it can
+carry a part of the board that the problem does not need. The user, of the cut from
+`2010-02-25-232` after move 138 (Black to kill with S13, 40 stones, 2026-12-08): "It seems
+like the whole top section is irrelevant to the problem, so I think we can remove all the
+white stones from the 16th row to the 19th row and then just make the white group have the
+same number of liberties on top, and fix the black stones. Try that and see if it looks the
+same in terms of the solution space."
+
+```
+the cut as the game gives it (40)       with its top made simple (31)
+
+    J K L M N O P Q R S T                   L M N O P Q R S T
+19  . . . . O . . X . . .               19  . . . . . X . . .
+18  . . X . X O X . X . .               18  . . . . X . X . .
+17  . X . . X O X X X . .               17  . . . X X X X . .
+16  . . X O X O O X X . .               16  . X X X . X X . .
+15  . . X X O O O O O O .               15  . X O O O O O O .
+14  . . . X O X . . . . .               14  . X O X . . . . .
+13  . . . X X O O . . . .               13  . X X O O . . . .
+12  . . . . X X . . X . .               12  . . X X . . X . .
+11  . . . . . . X X . . .               11  . . . . X X . . .
+```
+
+**What the top is.** White's group has a tail that runs up to the edge (O16 P16 O17 O18),
+with N19 beside it and a dead stone at M16. The tail has one liberty of its own, at O19, and
+it cuts Black's wall in two: on its right P17 P18 Q16 R16 R17 R18 Q19 (joined by the tool's
+Q17), on its left N16 N17 N18 with two liberties (M17, M18) and a second row behind them
+(K17, L18, L16 and the tool's L15).
+
+**The simple top.** White's six stones off (N19, O18, O17, O16, P16, M16), Black on M16,
+O16 and O17, and the black stones that only stood behind those off too (K17, L18, L16, L15,
+N17, N18). That is 31 stones for 40, a wall in one piece, and one liberty on top at P16,
+where the tail had its one at O19. With O16 left empty as well (two liberties) R13, S12 and
+T13 come out as below just the same.
+
+**How a cut is changed by hand.** Stones are named with `take=` and `put=`
+(`take=N19,O18,O17,O16,P16,M16,K17,L18,L16,L15,N17,N18 put=BM16,BO16,BO17` for
+`cmd=game-try` and `cmd=game-solve`; `POST /api/edit?take=...&put=...` on the page, or a
+click on a stone). The cut is not made again, so the wall and the room round it stay. What is
+mended is the inside (`Extraction.remember` before the first change, `Extraction.mend` after
+each): a stone at stake that is gone, or is the other side's now, is at stake no more (10
+stones here for 15), and a part of the pocket that was the group's as the cut was made, and
+is not once the stones that made it so are gone, is no part of the problem. Here that is
+seven empty points at the top which the tail had joined to the group (L19 to P19, O18 and
+M17): with the tail off and the wall closed nothing of the group's is near them, and no move
+is looked for there (the tree tries every point inside, and what people play is asked for
+inside only). A stone taken out and put back gives the cut as it was made.
+
+**The check calls such a cut "NOT the game's", and here that is a ko.** Read plainly at
+4,000 visits, only S13 works on the game's cut, and S13, R13, S12 and T13 all work on the
+simple one. Read with the opponent winning every ko (section 5b):
+
+| first move | the game's cut | the simple cut |
+|---|---|---|
+| S13 | clean | clean |
+| R13 | fails | only a ko |
+| S12 | only a ko | only a ko |
+| T13 | only a ko | only a ko |
+
+So the answer is the same, S13 and nothing else. What the top adds is on White's side: a ko
+threat, the atari at M17 or M18 on the three stones N16 to N18 (KataGo's lines on the game's
+cut go through "M18 M17"), and the corner behind the right half of the wall, which the tail
+leaves short of liberties (White's S16 there is in its line after R13). With them R13 fails
+outright on the game's cut, and S12 and T13 are kos White wins on KataGo's board; without
+them each of the three comes to a ko that is Black's to take first, and reads as working. In
+the tree they are wrong moves either way (section 5b), each with its line to the capture
+under "only ko". Every other first move fails on both.
+
+**The turn below it, like for like.** After S13 the simple cut's White answers R13, and
+18 of the 23 points there work on KataGo's board. R13 is an answer on the game's cut too
+(not White's strongest there, which is S16 in the corner), so the same 18 third moves were
+read on both, with the opponent winning every ko:
+
+| third move after S13 R13 | the game's cut | the simple cut |
+|---|---|---|
+| S14, Q13, R14, S12, Q12, Q14, S11 | clean | clean |
+| S16, S17, S18, T14, T16, T17, P12 | only a ko | only a ko |
+| S19, T13, T15, T18 | fail at 4,000 visits, so not clean (not read for a ko) | only a ko |
+
+The clean moves are the same seven, and none of the other eleven is clean on either cut:
+White answers each with S14, and Q13 Q14 and the capture at R14 make the ko. Read plainly, 14
+of the 18 work on the game's cut and all 18 on the simple one, which is the first moves' story
+over again: the top makes some kos fail for Black, and is no part of what kills. The ko
+readings take two to three minutes a move on the game's cut and one on the simple cut. Q14
+and Q12 are clean on both cuts and fail on the game's board (0.1 and 0.05 of the way), where
+White has N12 and the stones at Q10 and Q9 below the wall: that is the cut's lower side,
+as it was before the top was touched.
+
+**The two trees.** The simple cut's tree (`ProblemBuilder`, every turn read for a ko): S13,
+White's R13, and seven third moves; 7 correct lines of three moves, 11 wrong first moves,
+11 wrong third moves, 14 lines that end in "only ko", 245 moves in all, rated 14k. Fresh it
+takes 21 minutes, 18 of them the ko readings; built three times, the files are the same byte
+for byte. The game's own cut was stopped at 42 minutes, not complete: after S13 White's
+strongest answer there is S16, in the corner behind the thin right half of the wall, and
+the lines of the looser third moves go on through S18 S17 T17 and the first line for up to
+nine moves (25 correct lines and 424 wrong moves and answers when it was stopped, 12k, none
+of it read for a ko below the first move). That corner fight is what the simple top takes
+out of the problem, along with the ko threat.
+
+**The simple top, trimmed** (2026-12-09). The user, shown that tree: "The simple one is
+good, but a bunch of the black stones at the top are now unnecessary, and they just clutter
+up the problem. We can simplify that." With White's tail gone, the wall that stood round it
+has stones that hold nothing in: O17, Q17 and P18 touch neither a white stone nor a point
+inside. They are off, and Q19 with them, which without P18 and Q17 would hang over a cutting
+point at Q18; R19 stands in for it and closes the corner at the edge, under R18. That is 28
+stones for 31.
+
+```
+with its top made simple (31)           trimmed (28)
+
+    L M N O P Q R S T                       L M N O P Q R S T
+19  . . . . . X . . .                   19  . . . . . . X . .
+18  . . . . X . X . .                   18  . . . . . . X . .
+17  . . . X X X X . .                   17  . . . . X . X . .
+16  . X X X . X X . .                   16  . X X X . X X . .
+15  . X O O O O O O .                   15  . X O O O O O O .
+14  . X O X . . . . .                   14  . X O X . . . . .
+13  . X X O O . . . .                   13  . X X O O . . . .
+12  . . X X . . X . .                   12  . . X X . . X . .
+11  . . . . X X . . .                   11  . . . . X X . . .
+```
+
+What stays at the top, each for a reason: N16, O16, Q16 and R16 lie on White's stones; P17
+closes White's one liberty at P16; R17, R18 and R19 shut the corner (S16 to S19, T15 to
+T19), where the third moves that are only a ko are played; M16 fills the corner of the wall
+between M15 and N16, which is a cutting point without it (the user's balance for the
+outside of a problem: no extra cutting points, no stones that only stand behind the wall).
+On the game's cut that is `take=N19,O18,O17,O16,P16,M16,K17,L18,L16,L15,N17,N18,Q17,P18,Q19
+put=BM16,BO16,BR19`.
+
+It reads as the 31 stones do. With the opponent winning every ko S13 is clean, R13, S12 and
+T13 are only a ko, and the other eight first moves read fail plainly; White answers S13
+with R13; the same seven third moves are clean and the same eleven only a ko. White's T13
+after R13 S13 S12 was read on it too (section 5b): T15 kills.
+
+**The board people's play is asked on has to be changed with the cut.** What people play is
+asked on the game's board (section 6c), and there White's P16 still stood: the point the
+simple top leaves White as its one liberty was a move nobody could play on the board that
+was asked. So the tree had no answer to P16, which the difficulty's own reading, taken on
+the problem's board, has as the third most played first move (11%, after S13 and S16).
+Nothing had noticed; the tree of the 31 stones was the same. Since 2026-12-09 the changes
+made by hand are made on that board too (`Extraction.asked`). Asked there, players of 20k to
+12k put two to three in a hundred of their moves in the problem on P16, and six to nine on
+P12, which had been under the bar on the game's board. The wrong first moves went from 11
+to 15: P16, P12, R11 and S17 came in, each answered by S13 with its lines. The correct tree
+and the lines that end in "only ko" are as they were.
+
+**The trimmed cut's tree.** S13, White's R13 and the seven third moves; 15 wrong first
+moves (ten that people play: S16, Q13, P12, Q14, R14, P14, P16, S14, R11, S17; the three
+that are only a ko; Q12 and S11, moves of the answer played too soon), 11 wrong third
+moves, 77 lines (7 correct, 70 wrong), 14 of them ending in "only ko", 295 moves, the
+longest line ten. It is rated 12k where the 31 stones were 14k: on the thinner top the
+nets look at P16 and P12 more, and S13 is 20% of what the ranks play in the problem on its
+own board, for 31%. A fresh build took 69 minutes with the user's crawl running beside it,
+half an hour of it the readings of the moves on the lines to a ko (section 5b); from the
+answers kept it takes 2 to 8 minutes, and two builds one after the other are the same byte
+for byte.
+
+**The trimmed cut is the problem.** The user called the simple cut good and asked for the
+trim, and of the trimmed cut's tree, shown as a board: "Yes, use it" (2026-12-09). It is the
+problem's file now, `output/2010-02-25-232_p138.sgf`, where the cut as the game gives it
+stood without a tree (the game's file in `output/games` makes that cut again, and the
+`take=` and `put=` further up the tree of the 31 stones). It is not posted: the user posts
+problems themself.
+
+### 5e. A cut made simpler by rule (`Simplify`, `CutCheck.simpler`)
+
+The cut takes the group as the game has it, every stone of its chains. A chain often runs
+on past the fight: a tail lodged in the other side's wall, every point next to it a stone.
+The candidate from `2010-02-25-272` after move 181 (Black to live with T9, 52 stones) had
+six such stones, and with them gone eighteen of its 34 white stones had nothing left to
+do. The user said of it:
+
+> On the left side, the black stones extend out too far to the left without doing anything
+> useful. I think every black stone from the L line left, which is three stones, can be
+> removed from the problem, and it should be the same. The white stones that were covering
+> them can move inwards too. These kinds of simplifications are just good in general for
+> making better-looking problems.
+>
+> Another simplifier would be on the bottom: all the white stones on row 5 can be removed,
+> and maybe a couple above it too. [...] And then another simplification would be removing
+> the two black stones on row 7 and putting the white wall where they used to be. Let's see
+> if we can create some general logic around this that can be applied to all problems in
+> the future.
+
+The three things are one rule and its consequences. **A stone of the group's that holds no
+liberty of its own becomes a stone of the wall**, and the wall is then made again round
+what is left. The stones go one at a time, from the end of a chain inwards. A stone is
+turned when the problem is the same game without it:
+
+- Nothing but its own chain, the wall, the edge and empty points inside is next to it. A
+  stone of the wall is one that is the other side's whoever moves first in the fight
+  (`fromgame.alive`): a stone of theirs that is at stake, or dead inside the group, is not,
+  and a wall stone beside it would join that stone to the wall.
+- Every empty point next to it stays a liberty of its chain (another stone of the chain is
+  next to that point too) and has a stone of the wall next to it already. The other side
+  could play there joined to its wall before, so nothing changes for it either.
+- No inside point at one of its corners could be an eye: each is a stone of the group's or
+  an empty point with a wall stone beside it. A stone at the corner of an eye is what makes
+  the eye real.
+- Its chain stays one chain without it and keeps two stones (`fromgame.simplify_chain`). A
+  chain of two cut to one is taken as a single stone, and that can be a ko.
+- Its chain has two liberties or more. A chain in atari is about to be taken, and how many
+  stones are taken is part of what follows. At `2010-02-25-375` after move 181 six dead
+  black stones in atari run into White's wall, four of them without a liberty: they stay.
+- The chains of the wall next to it have `fromgame.trim_liberties` liberties. As a stone of
+  the group's it takes a liberty from each, as a wall stone it joins them, and for a chain
+  short of liberties that is another fight. At `2010-02-25-34` White's S16 holds no liberty,
+  and beside it Black's T16 stands alone on the edge with two liberties, one of them
+  inside: White has an atari there, which would be gone.
+
+L10 at 272 has an empty point beside it (M10). M9 holds that point too and White's M11 lies
+against it, so it is no eye and it is Black's liberty as before. M9 behind it stays:
+without it M10 would be nobody's liberty.
+
+**The wall again.** The stones the wall got at a corner are taken off and given anew, the
+stones left out as standing behind it are looked at anew, and a turned stone is a wall stone
+like any other: one with nothing of the inside near it is left out (K10). That is how the
+white stones round a tail go, and at 272 the rows below the two stones on row 7: none of
+them touches the inside any more, and the stone the wall had been given at Q6 has no corner
+left to mend.
+
+```
+the cut, 52 stones                    made simpler, 33 stones
+
+    H J K L M N O P Q R S T              H J K L M N O P Q R S T
+12  . . . . . . O O O O O .          12  . . . . . . O O O O O .
+11  . O O O O O X . . X O .          11  . . . O O O X . . X O .
+10  . O X X . . X . . X X .          10  . . . O . . X . . X X .
+ 9  . O O X X X X . . X . .           9  . . . O X X X . . X . .
+ 8  . . O O X O O X X O X .           8  . . . O O O O X X O X .
+ 7  . . . O O O X X O O O .           7  . . . . . . O O O O O .
+ 6  . . . . O . O O O . . .           6  . . . . . . . . . . . .
+ 5  . . . . O O . . O O O .           5  . . . . . . . . . . . .
+```
+
+Turned: L10, L9, M8, O7, P7, and K10, which the wall then did not need. The user named
+five of the six black stones; M8 is the same kind of stone (White on three sides, its own
+chain on the fourth), and with it gone L7, M7 and N7 stand behind the wall.
+
+**Only proposed.** Like the stones tidy leaves out (5c), the simpler cut is checked as it
+is (`CutCheck.simpler`), and takes the place of the first when
+
+- it has fewer stones;
+- the check reads it as it read the first: as much the game's problem, the same first moves
+  working, a result as plain, no second-best first move that was not there;
+- and one move deeper it agrees with the first: after each first move that works, every
+  point inside is tried as the opponent's answer on both cuts, and nowhere does the solver
+  still get there on one and fail on the other. A reading that is unclear on either says
+  nothing, since the solver is to move in these.
+
+Otherwise the cut stays as it was, with a note that says why. It runs after tidy, on a cut
+that checks as a problem, and never on a cut changed by hand. The page marks the turned
+stones as stones the game does not have. It costs a second check and two short readings
+for every point inside: a minute or two more for a cut that has such stones.
+
+At 272 the simpler cut reads as the game does, T9 works with the opponent winning every ko,
+and the site does not have it. Read by hand before the rule was written, at 4,000 visits:
+T9 is the only first move that works of the 15 points inside and three outside. After T9
+Black lives against each of White's 14 answers, and of the 13 that were read on the 52
+stones too, 12 get the same reply (after N10, a liberty filled, KataGo's line starts T8
+here and T7 there). Ten lines three to five moves deep end as they did, the one that fails
+(T9 T8 T7 T6 S9) among them.
+
+**The tree of 272** was made on the 33 stones that day: one correct line (T9 T7 T8), eight
+wrong first moves with their answers, 37 moves, rated 20k, in four and a half minutes, and
+a second build came out the same byte for byte. Shown the two boards (the cut with what
+went, and the tree), the user took it: "Yes, use it". It is the problem's file now,
+`output/2010-02-25-272_p181.sgf`, which held the bare 52-stone cut before. It is not
+posted: the user posts problems themself.
+
+**Over the saved positions** the rule turns stones in 20 of 38, by where the stones stand
+and before any check: 1,520 stones to 1,412. The largest are `2010-02-25-240` (60 to 44),
+`2019-04-01-108` (43 to 32), `2010-02-25-379` (33 to 23) and `2010-02-25-391` (48 to 40).
+Each of those is a proposal until its own check has read it, which happens when the
+position is next cut. Four have been read so far, 272 and three candidates that wait for a
+tree, and all four simpler cuts read the same and were kept:
+
+| position | the problem | stones | turned | the whole look at the cut |
+|---|---|---|---|---|
+| `2010-02-25-272` after 181 | Black to live, T9 | 49 to 33 | L10 L9 M8 O7 P7 (and K10) | |
+| `2010-02-25-391` after 111 | White to kill, D14 | 48 to 40 | C11 D16 G14 (and H14) | 170 s |
+| `2010-02-25-29` after 158 | Black to kill, H5 | 50 to 47 | H8 M4 | 256 s |
+| `2010-02-25-175` after 45 | White to kill, G17 | 35 to 32 | K17 L17 | 169 s |
+
+(The counts are after tidy and the wall's narrower rules: 272's cut was 52 stones under the
+rules as they were.) The trees made before 2026-12-10 are on the cuts as they were.
+
+**Not done by rule: a tail that has liberties of its own.** The cut of `2010-02-25-232` had
+four stones of the group's running to the top edge, which the user took off by hand, giving
+the group the liberties it lost another way (5d). That changes what the group can do
+there, and is thought out for each problem with `take=` and `put=`.
 
 ### 6. The other cut: an area with walls (`fromgame.cut=walls`)
 
@@ -718,6 +1190,15 @@ the game's board, and behind the validator's fortress too
 walls and the frame are nothing the human policy net has seen: on the first tree made
 behind walls the "natural" wrong moves were J5, J4 and J1, which nobody plays in the real
 position, and the ones people do try (F3, F1, E6) were missing.
+
+**Where the cut was changed by hand, that board is changed the same way** (since
+2026-12-09, `Extraction.asked`, `GameFrame.gameBoard`). A stone of the game's that the cut
+had as it was made and has no more is gone from it, and a stone put in by hand is on it; the
+changes the cut makes by its own rules are not made there (a stone the cut leaves out stays,
+a stone the cut adds to its wall is not on it), so for a cut nobody touched it is the game's
+board as before. Section 5d has the case it was made for: with a white stone of the game's
+still standing on a point the problem has empty, that point was a move nobody could play on
+the board that was asked, and the tree had no answer to it.
 
 ### 7. The correct tree
 
@@ -963,6 +1444,22 @@ or leave. B14 below they kept ("Keep B14"), and it is in the problem's file now.
   tries (T15, T10) each have one obvious answer, so the tree ends on the first move
   (`DIFF[27k]`, where the unmended problem has two lines and 17k). What made the longer
   lines was the thin wall.
+- `2010-02-25-169`, a white stone at **B12**, which the user named (2026-12-08: "there's a
+  bunch of extra forcing moves added around C11 by Black"). Not a move of the solver's
+  outside the wall this time, but the opponent's answers. White's wall is open at B11, an
+  empty point outside between B10 and C12 and next to the inside point C11. In the game
+  White's stones at B14, C14 and D14 stand behind it; in the cut there are three empty
+  lines. In the tree of the cut as made, nine of the 34 wrong lines end on Black's C11.
+  With B12 none does, and Black plays nowhere but inside. C5 is still the only first move:
+  of 30 first moves read at 4,000 visits the other 29 fail as before, C5 and the four moves
+  after it are clean with Black winning every ko, and both correct lines work on the game's
+  board. The tree is no smaller (136 moves where the other has 140, 31 wrong lines for 34)
+  and was made fresh in 10 minutes. Shown both, the user kept the stone ("Yes, use B12"),
+  and it is in the problem's file now.
+
+Nothing in the tool looks for the last kind: the wall is made whole only where it is open
+at a corner (section 4), and the outside look reads the solver's moves, not where the
+opponent's answers go (Known gaps).
 
 After an answer of the opponent's that no move in the problem holds against, the points
 round it are looked at all the same (`fromgame.back_near`), before the answer counts as a
@@ -1380,6 +1877,12 @@ actually closes would turn those away before the two or three minutes each costs
 | `fromgame.clutter_dead` | 0.7 | How much of a clump the other side must have, in every look the check took, for it to count as dead whatever is played |
 | `fromgame.clutter_safe`, `fromgame.clutter_swing` | 0.7, 0.7 | A chain beside a clump is safe when its side has this much of it in every look; a liberty changes hands when its owner moves by this much between looks |
 | `fromgame.trim_liberties` | 4 | A stone behind the wall stays when its chain would have fewer liberties than this without it |
+| `fromgame.trim_corner` | joined | Which stones at a corner of the inside the wall keeps: `joined`, those with a wall stone between; `any`, all of them |
+| `fromgame.trim_opening` | joined | Which stones round an opening the wall keeps: `joined`, those at its corner with a needed stone between; `none`; `line`, those next to it; `corner`, every stone within one point |
+| `fromgame.trim_shut_in` | needed | Which stones shut an empty region in with the inside: `needed`, the ones the wall needs; `any` |
+| `fromgame.trim_point_stones` | 2 | How many needed stones a point of the wall's own has to lie between for the others round it to stay |
+| `fromgame.simplify` | true | Stones of the group's that hold no liberty of their own become wall stones in a cut that checks as a problem, when it reads the same so (section 5e) |
+| `fromgame.simplify_chain` | 2 | The stones a chain keeps at least when stones of it are turned |
 | `fromgame.shut_in_points` | 6 | Most points of an empty region the wall shuts in with the inside ones, which then count as part of the problem |
 | `fromgame.every_point_near` | 0 | Visits of a quick look the points round the wall get at a solver's turn, before a full reading (0: they are not tried) |
 | `fromgame.every_point_near_in` | false | A move outside the wall that does not fail goes into the tree; off, it is listed |
@@ -1433,16 +1936,19 @@ answers vary from run to run, and a tree takes minutes. Leave it unset for real 
 - **Forcing moves count as working on the game's board.** F15 in the sample is an atari
   White answers, after which Black plays A11: the check has it as working, which is true of
   the result and not of the move.
-- **A ko is named only at the first move.** A position that turns on a ko from the start
-  comes out as nothing at stake, or as a result that is not plain, not as a ko: neither of
-  the two ko samples is offered as a problem, but neither is called a ko. A first move that
-  works on KataGo's board and is a ko with the opponent winning every ko is found and named
-  (section 5b). The moves below it in a tree are not read that way: a correct line of a
-  tree can still end in a ko the solver takes first, since the tree's own readings are
-  KataGo's on a board without threats, and a ko is named there only where a reading is not
-  firm or the solver's move itself takes one (section 8b). They can be read by hand with
-  `cmd=levels`, a minute or so a move (section 5b), which was done for the tree made from
-  `2010-02-24-286`; nothing does it when a tree is made.
+- **A ko is named only where a turn has more than one move.** A position that turns on a
+  ko from the start comes out as nothing at stake, or as a result that is not plain, not as
+  a ko: neither of the two ko samples is offered as a problem, but neither is called a ko. A
+  move that works on KataGo's board and is a ko with the opponent winning every ko is found
+  and named (section 5b), at the first move and at every turn of the correct tree that has
+  more than one move, and it is a wrong move there when another move of the turn is clean,
+  with the capture that takes the ko ending its line under the comment "only ko". A turn
+  with one move is not read that way: the tree's own readings are KataGo's on a board
+  without threats, and a ko is named there only where a reading is not firm or the solver's
+  move itself takes one (section 8b). Such a move can be read by hand with `cmd=levels`, a
+  minute or so a move (section 5b), which was done for the tree made from `2010-02-24-286`.
+  And a cut that is searched for is turned away for a ko only at its first move: a search
+  reads nothing below it.
 - **"Clean" from the ko reading is evidence, not proof.** The classifier looks at a bounded
   number of the opponent's answers at each turn, so it can pass a ko that lies a few moves
   down. Seen on problem 1 as posted (site 62973, white at F18), 2026-11-29: asked at the
@@ -1454,6 +1960,17 @@ answers vary from run to run, and a tree takes minutes. Leave it unset for real 
   level did not. So a move the gate lets through as clean can still be a ko; a move it turns
   away has a line to look at. The sure reading of a finished problem is the validator's, which
   judges every position of the tree (`cmd=crawl` on the site, `cmd=levels` at any position).
+- **What people play is one reading for each rank, and it moves with the frame.** The same
+  board asked in two runs whose frames differed by a point of komi (64.5 and 63.5, the
+  trimmed cut of `2010-02-25-232`, 2026-12-09) gave P12 8.7% and 12% at the rank that plays
+  it most, and P16 3.3% and 5%. Whether that is the komi or the net's random turning of the
+  board was not looked into. A first move near the bar (1%) can so be in one fresh build and
+  out of the next; a build from the answers kept is the same every time.
+- **For a cut changed by hand, the board people's play is asked on is a mix**: the game's
+  stones everywhere, with the hand's changes made on it (section 6c). The stones the cut
+  itself adds to its wall are not on it, as before. The trees made from a cut changed by
+  hand before 2026-12-09 were asked on the game's board as it stood (`2010-02-25-169` with
+  its white stone at B12) and were not made again.
 - **How far a wrong line goes is set by numbers that were not fitted.** The bars for a try
   (`fromgame.wrong_min_continue`) are the old path creator's, which it held against
   KataGo's policy over the whole board; here they are held against the human policy kept
@@ -1513,6 +2030,11 @@ answers vary from run to run, and a tree takes minutes. Leave it unset for real 
   three answers; the hand-made problem has a stone at B18 for that and no D18. A stone the
   wall could do without where it is thick is kept too (O11, Q12 and R12 at
   `2010-01-24-91`, H1 at `2019-04-01-123`, none of them in the hand-made problems).
+- **An opening of the wall beside an inside point is left open.** Where two stones of the
+  wall leave an empty point outside next to an empty point inside (B11 beside C11 at
+  `2010-02-25-169`, with the game's stones that stand behind it too far off to come along),
+  the opponent's answers in the wrong lines can go there, and nothing notices: the stone
+  that closes it was named by the user and put in by hand (section 8a).
 - **Lines are long where a large group dies.** On the Fox sample the tree has seven correct
   lines, all stopped by the cap, and took nine and a half minutes at normal depth. Trees
   have not been looked at again since the enclosed cut.
@@ -1522,4 +2044,12 @@ answers vary from run to run, and a tree takes minutes. Leave it unset for real 
 - **The scan labels by what the game did next**, so a position where the mover played a
   forcing move elsewhere first counts as kept. It does not yet say whether a position is
   enclosed or a ko.
+- **A cut made simpler is checked two moves deep.** The first moves, and every answer inside
+  to a first move that works (section 5e). A difference further down is not looked for. The
+  tree is made on the simpler cut's own board, so it is right for the problem as shown; what
+  could be lost is that the problem is the game's in some line three moves in.
+- **Only stones without a liberty of their own are turned.** A tail with liberties (the top
+  of `2010-02-25-232`) is still taken off by hand.
+- **Trees made before 2026-12-10 are on the cuts as they were.** `2010-02-25-240` would be
+  16 stones smaller by the rule, unchecked; none was made again.
 - **19x19 only.**

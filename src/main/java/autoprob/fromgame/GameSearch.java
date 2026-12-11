@@ -594,6 +594,10 @@ public class GameSearch {
                         // the record has the cut that is kept
                         int before = e.stones();
                         c = check.tidy(e, c, maxAnswers);
+                        // and made simpler: the group's stones that hold no liberty of their
+                        // own become the wall (CutCheck.simpler)
+                        c = check.simpler(e, c, maxAnswers);
+                        if (!e.turned.isEmpty()) l.put("turned", EnclosedCut.names(e.turned));
                         if (e.stones() != before) {
                             l.put("sgf", ProblemBuilder.bare(game, t.turn, e));
                             l.put("stones", e.stones());

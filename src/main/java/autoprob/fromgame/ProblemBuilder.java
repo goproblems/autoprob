@@ -11,6 +11,7 @@ import java.util.Properties;
 import autoprob.KataBrain;
 import autoprob.go.Intersection;
 import autoprob.go.Node;
+import autoprob.go.action.CommentAction;
 import autoprob.go.action.MoveAction;
 import autoprob.go.action.TriangleAction;
 import autoprob.katastruct.KataAnalysisResult;
@@ -60,6 +61,15 @@ public class ProblemBuilder {
     // cutting the problem to checking it
     private IsolatedProblem gameRead;
     private int[] gameReadFor;
+    // what the first moves come to with the opponent winning every ko (CutCheck.levels), a row
+    // a move: the rows the cut's check had (firstLevels), and those read here since (unclean)
+    private List<Map<String, Object>> firstLevels;
+    // the same for moves below the first, by the moves that lead to their turn and the move
+    private final Map<String, Map<String, Object>> belowLevels = new HashMap<>();
+    // moves of a turn with more than one that the tree's time ran out before reading that way
+    private int unleveled;
+    // the same for the solver's moves on a line to a ko (certain)
+    private int unsure;
 
     public static class Built {
         public String frame;
@@ -88,6 +98,9 @@ public class ProblemBuilder {
         public List<String> taken = new ArrayList<>();
         // the moves in the correct tree that the deeper look could not settle, each with why
         public List<String> doubts = new ArrayList<>();
+        // the first moves that came out of the correct tree and went in as wrong for being only
+        // a ko (or a seki) with the opponent winning every ko, another first move being clean
+        public List<String> unclean = new ArrayList<>();
         // how far the trying of every point at every solver's turn got
         public RefutationGenerator.Audit tried;
         // whether every legal point was tried at every solver's turn of the correct tree and
@@ -102,6 +115,18 @@ public class ProblemBuilder {
     public ProblemBuilder(Properties props, KataBrain brain) {
         this.given = props;
         this.brain = brain;
+    }
+
+    // the rows of CutCheck.levels for the cut a tree is about to be made of, when its check has
+    // read them: what each first move comes to with the opponent winning every ko. a first
+    // move of the tree they do not cover is read when the tree needs it (unclean)
+    public void firstLevels(List<Map<String, Object>> levels) {
+        firstLevels = levels == null ? null : new ArrayList<>(levels);
+    }
+
+    // the rows given and the ones read since, or null when there is none
+    public List<Map<String, Object>> firstLevels() {
+        return firstLevels;
     }
 
     // the validator's settings as a tree of this depth on this frame uses them. kills: whether
@@ -212,7 +237,7 @@ public class ProblemBuilder {
             // the correct tree's own moves are held to the deeper look first, then every point
             // is tried at the turns that are left (working)
             b.refutations.gameMove(game.point(turn));
-            working(b, generator, started + minutes * 60_000, minutes);
+            working(b, generator, e, started + minutes * 60_000, minutes);
             b.wrongMoves = wrongNodes(b.iso.problem);
             String lines = wrongLines(b.iso.problem);
             if (lines != null) b.notes.add(lines);
@@ -307,8 +332,13 @@ public class ProblemBuilder {
     // and goes in as a wrong one with the answer (refute); a turn that leaves no move that
     // works makes the opponent's move before it the answer to the solver's move before that
     //
+    // a move that is only a ko while another move of its turn is clean comes out of the
+    // correct tree: the first moves first of all, and every turn once more when every move is
+    // in (unclean); a move found by trying every point is read that way before it goes in
+    // (koMove)
+    //
     // until: the time the tree has to be done by
-    private void working(Built b, SolutionPathGenerator generator, long until, long minutes) throws Exception {
+    private void working(Built b, SolutionPathGenerator generator, Extraction e, long until, long minutes) throws Exception {
         // the decisions the tree may come to: what its generator took, and those the lines
         // of the moves put in share
         int cap = b.gen.decisions.size() + Integer.parseInt(props.getProperty("fromgame.added_decisions", "30"));
@@ -321,6 +351,8 @@ public class ProblemBuilder {
         List<Node> bare = new ArrayList<>();
         running = generator;
         try {
+            // before its lines are read any further
+            unclean(b, e, until);
             while (true) {
                 boolean out = stopped || System.currentTimeMillis() > until;
                 // the moves in the tree that have not had the look: the generator's own
@@ -411,6 +443,8 @@ public class ProblemBuilder {
                         b.refuted.add(name + " " + Intersection.toGTPloc(shaky.answer().x, shaky.answer().y, 19));
                         continue;
                     }
+                    // a move that holds: whether it is only a ko, before it goes in
+                    if (shaky == null && koMove(b, e, w.node(), w.move(), until)) continue;
                     Node child = shaky == null ? generator.addSolverMove(w.node(), color + " " + at, Math.max(0, cap - b.gen.decisions.size()), true) : null;
                     if (child == null) {
                         String why = shaky != null ? shaky.why() : "it could not be measured against the turn's best move";
@@ -422,12 +456,24 @@ public class ProblemBuilder {
                     b.added.add(name);
                 }
             }
+            // and the first moves put in since
+            unclean(b, e, until);
         } finally {
             running = null;
         }
         b.tried = b.refutations.audit();
         RefutationGenerator.Audit a = b.tried;
-        b.complete = a.untried() == 0 && a.unread() == 0 && unheld == 0 && b.open.isEmpty() && b.doubts.isEmpty() && !stopped;
+        b.complete = a.untried() == 0 && a.unread() == 0 && unheld == 0 && unleveled == 0 && unsure == 0 && b.open.isEmpty() && b.doubts.isEmpty() && !stopped;
+        if (unleveled > 0) {
+            b.notes.add("NOT COMPLETE: " + unleveled + " move" + (unleveled == 1 ? "" : "s") + " of the correct tree, at turns with more than one, "
+                    + (unleveled == 1 ? "was" : "were") + " not read with the opponent winning every ko" + (stopped ? " (stopped)" : " (the tree's time was up)")
+                    + ": one of them may be only a ko");
+        }
+        if (unsure > 0) {
+            b.notes.add("NOT COMPLETE: " + unsure + " move" + (unsure == 1 ? "" : "s") + " of the solver's on a line to a ko "
+                    + (unsure == 1 ? "was" : "were") + " not read with the opponent winning every ko" + (stopped ? " (stopped)" : " (the tree's time was up)")
+                    + ": the opponent may live outright after one, and the line has it choose the ko");
+        }
         if (!b.added.isEmpty()) {
             b.notes.add(b.added.size() + " move" + (b.added.size() == 1 ? "" : "s") + " went into the correct tree after it was made, since "
                     + (b.added.size() == 1 ? "it does" : "they do") + " not fail: " + some(b.added, 40));
@@ -474,6 +520,359 @@ public class ProblemBuilder {
             b.notes.add("NOT COMPLETE: " + b.doubts.size() + " move" + (b.doubts.size() == 1 ? " is" : "s are")
                     + " in the correct tree and the deeper look could not settle " + (b.doubts.size() == 1 ? "it" : "them") + ", worth a look: " + String.join("; ", b.doubts));
         }
+    }
+
+    // a first move that is only a ko, while another first move is clean, is a wrong move: the
+    // site ranks a clean result ahead of a ko, and a solver who finds the ko has not solved the
+    // problem. katago's own readings cannot tell the two apart. on the frame's board the
+    // opponent has no threat worth the group, a ko the solver takes first reads as a ko won
+    // (CutCheck.levels), and the generator takes such a move for a second answer. at the cut
+    // from 2010-02-25-18 after move 226 black's T14 kills, and T13, which a quarter to two
+    // fifths of players pick, comes to a ko after white's T14 (black takes at S14, white takes
+    // back at S13 after a threat). the first tree made of it had T13 T14 S14 T15 T17 as its
+    // second correct line, white giving the ko up at T15, under a note that T13 is not clean;
+    // and it was rated 12k with T13 counted as solving it.
+    //
+    // what a first move comes to with the opponent winning every ko is what the cut's check
+    // reads (CutCheck.levels). the rows it has are handed in (firstLevels), and a first move
+    // of the correct tree they lack is read here, when the tree has more than one. a move that
+    // is not clean comes out of the correct tree with its lines and goes in as a wrong move with
+    // the answer that reading names, and its line goes on from there like any wrong line (a try
+    // that takes a ko is left out of those, RefutationGenerator.goOn: the line to the capture
+    // that takes this move's own ko goes in by itself and ends there, under ONLY_KO below).
+    //
+    // nothing is done on less than that reading: a move comes out only when the classifier has
+    // it short of clean and another move of the turn clean, since a valid answer taken out is
+    // the worse mistake. with no clean first move the position is a ko as it stands, and the
+    // tree is left as it is under the note that says so (CutCheck.loud).
+    //
+    // the same holds at every solver's turn of the correct tree, and every turn with more than
+    // one move is read (since the evening of 2026-12-08; before that only the first move was).
+    // the cut of 2010-02-25-232 with its top made simple: black's S13 kills, white answers
+    // R13, and the tree had 18 of the 23 points there as correct third moves. read one by one,
+    // seven are clean (S14, Q13, R14, S12, Q12, Q14, S11) and eleven are only a ko: P12 and
+    // the moves in the corner and on the edge (S16 to S19, T13 to T18), after each of which
+    // white plays S14 and black's capture at R14 is a ko. a turn with one move is not read:
+    // the move above it was read with its answers, and a clean move has a clean way on
+    private void unclean(Built b, Extraction e, long until) throws Exception {
+        if (!e.enclosed) return;
+        // a first move that is the only one has its reading from the cut's check (firstLevels),
+        // unless the cut was changed by hand: that checks as "NOT the game's" and is asked no
+        // levels. it is read here then, and a problem whose one answer is only a ko says so in
+        // its notes (CutCheck.loud on the rows kept). nothing comes out of the tree for it
+        List<Node> first = right(b.iso.problem);
+        if (first.size() == 1) {
+            Point p = first.get(0).findMove();
+            level(e, b.iso.problem, Intersection.toGTPloc(p.x, p.y, 19), until);
+        }
+        // the earliest turns first: a move that comes out takes the turns under it along
+        java.util.ArrayDeque<Node> todo = new java.util.ArrayDeque<>();
+        todo.add(b.iso.problem);
+        while (!todo.isEmpty()) {
+            Node turn = todo.poll();
+            unclean(b, e, turn, until);
+            for (Node move : right(turn)) {
+                for (Node answer : right(move)) if (!right(answer).isEmpty()) todo.add(answer);
+            }
+        }
+    }
+
+    // the moves under a node that are part of the correct tree
+    private static List<Node> right(Node node) {
+        List<Node> out = new ArrayList<>();
+        for (Node baby : node.babies) {
+            Point p = baby.findMove();
+            if (p != null && p.x >= 0 && p.x < 19 && p.y >= 0 && p.y < 19 && baby.searchForTheTruth()) out.add(baby);
+        }
+        return out;
+    }
+
+    // the moves that lead to a turn, from the start; null when one of them is no point of the board
+    private static List<String> path(Node turn) {
+        java.util.LinkedList<String> out = new java.util.LinkedList<>();
+        for (Node n = turn; n != null && n.mom != null; n = n.mom) {
+            Point p = n.findMove();
+            if (p == null || p.x < 0 || p.x >= 19 || p.y < 0 || p.y >= 19) return null;
+            out.addFirst(Intersection.toGTPloc(p.x, p.y, 19));
+        }
+        return out;
+    }
+
+    private void unclean(Built b, Extraction e, Node turn, long until) throws Exception {
+        List<Node> right = right(turn);
+        if (right.size() < 2) return;
+        List<String> path = path(turn);
+        if (path == null) return;
+        String after = path.isEmpty() ? "" : "after " + String.join(" ", path) + ": ";
+        List<Map<String, Object>> rows = new ArrayList<>();
+        String clean = null;
+        for (Node move : right) {
+            Point p = move.findMove();
+            Map<String, Object> row = level(e, turn, Intersection.toGTPloc(p.x, p.y, 19), until);
+            // not asked (fromgame.check_levels=false), or the tree's time is up: no move comes
+            // out while one of them has not been read
+            if (row == null) {
+                if (Boolean.parseBoolean(given.getProperty("fromgame.check_levels", "true"))) unleveled += right.size() - rows.size();
+                return;
+            }
+            rows.add(row);
+            if (clean == null && "CLEAN".equals(row.get("level"))) clean = String.valueOf(row.get("move"));
+        }
+        if (clean == null) {
+            // below the first move this is said here (at the first move: CutCheck.loud)
+            if (!path.isEmpty()) b.notes.add("NOT CLEAN: " + after + "none of the " + right.size() + " moves the tree has there is clean with the opponent winning every ko");
+            return;
+        }
+        for (int i = 0; i < right.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            if ("CLEAN".equals(row.get("level"))) continue;
+            Node move = right.get(i);
+            Point p = move.findMove();
+            // the answer has to be a move that can be played after it: without one the move
+            // stays where it is, under the note that it is not clean
+            Point a = answer(row);
+            if (a == null || a.x < 0 || a.x >= 19 || a.y < 0 || a.y >= 19 || !move.legalMove(a)) {
+                if (!path.isEmpty()) b.notes.add("NOT CLEAN: " + after + CutCheck.leveled(row));
+                continue;
+            }
+            System.out.println("out of the correct tree: " + after + CutCheck.leveled(row));
+            turn.removeChildNode(move);
+            file(b, e, turn, p, row, a, clean, until);
+        }
+    }
+
+    // a move that is not clean (row, with its answer a) goes in at its turn as a wrong move
+    // with that answer, beside the move that is (clean)
+    private void file(Built b, Extraction e, Node turn, Point p, Map<String, Object> row, Point a, String clean, long until) throws Exception {
+        String at = Intersection.toGTPloc(p.x, p.y, 19);
+        String said = CutCheck.leveled(row);
+        List<String> path = path(turn);
+        String name = path == null || path.isEmpty() ? at : String.join(" ", path) + " " + at;
+        List<Point> ko = "KO".equals(row.get("level")) ? certain(b, e, turn, p, a, koLine(row, at), until) : null;
+        b.refutations.frame();
+        Node taken = b.refutations.wrongWith(turn, p, b.refutations.played(turn, p), new RefutationGenerator.Shaky(said.substring(at.length() + 1), a, 0), ko, ONLY_KO);
+        b.unclean.add(name);
+        Point end = taken == null ? null : taken.findMove();
+        b.notes.add((name.equals(at) ? "" : "after " + String.join(" ", path) + ": ") + said + ". " + clean + " is clean, so " + at + " is in the tree as a wrong move with that answer"
+                + (end == null ? "" : ", and the line that takes the ko ends at " + Intersection.toGTPloc(end.x, end.y, 19) + " under the comment \"" + ONLY_KO + "\""));
+    }
+
+    // a move that holds at the deeper look and is about to go into the correct tree (working):
+    // it is read with the opponent winning every ko before its lines are followed, and one
+    // that is only a ko while a move the tree has at that turn is clean goes in as the wrong
+    // move unclean would make of it at the end. the cut of 2010-02-25-232 with its top made
+    // simple has three such first moves beside the clean S13 (R13, T13 and S12, each a ko
+    // black takes first where white has no threat), and the first tree made of it followed
+    // their lines, every point tried at every turn of them, for most of an hour before the
+    // last look took all three out again. true when the move went in as a wrong one
+    private boolean koMove(Built b, Extraction e, Node turn, Point p, long until) throws Exception {
+        if (!e.enclosed || path(turn) == null) return false;
+        String clean = null;
+        for (Node baby : right(turn)) {
+            Point q = baby.findMove();
+            Map<String, Object> row = level(e, turn, Intersection.toGTPloc(q.x, q.y, 19), until);
+            if (row != null && "CLEAN".equals(row.get("level"))) {
+                clean = String.valueOf(row.get("move"));
+                break;
+            }
+        }
+        if (clean == null) return false;
+        Map<String, Object> row = level(e, turn, Intersection.toGTPloc(p.x, p.y, 19), until);
+        if (row == null || "CLEAN".equals(row.get("level"))) return false;
+        Point a = answer(row);
+        if (a == null || a.x < 0 || a.x >= 19 || a.y < 0 || a.y >= 19) return false;
+        Node probe = turn.addBasicMove(p.x, p.y);
+        boolean legal = probe.legalMove(a);
+        turn.removeChildNode(probe);
+        if (!legal) return false;
+        List<String> path = path(turn);
+        System.out.println("not into the correct tree: " + (path.isEmpty() ? "" : "after " + String.join(" ", path) + ": ") + CutCheck.leveled(row));
+        file(b, e, turn, p, row, a, clean, until);
+        return true;
+    }
+
+    // what the file says where a first move that is only a ko has come to its ko: the solver's
+    // capture after the opponent's answer, which ends that line (the user, shown the tree of
+    // 2010-02-25-18 with T13 T14 and no capture under it: "we could add S14 to the tree along
+    // with the moves you already put. We put a comment there saying "only ko" and end the
+    // branch"). without the capture the tree had no word for the solver who takes the ko: a
+    // move the file lacks is off the path on the site, not a wrong move
+    static final String ONLY_KO = "only ko";
+
+    // the moves the classifier's line goes on with after the move and its answer, as far as it
+    // names points of the board, when the line begins with those two: the way to the capture
+    // that takes the ko, at a move that is only a ko by a ko the solver takes first. the line
+    // leaves the board there (the side that wins the kos makes an exchange elsewhere before it
+    // takes back). which of the moves takes the ko is seen on the board, and the line goes
+    // into the tree up to it (RefutationGenerator.wrongWith). null when the line goes another
+    // way.
+    //
+    // at 2010-02-25-18 the capture is the next move (T13 T14, and S14 takes). at the cut of
+    // 2010-02-25-232 with its top made simple it is the fifth: R13 S13, then S12 R14 T13 T14
+    // and S14 takes. the first tree made of that had R13 S13 and nothing after it, with a note
+    // that S12 does not fail there
+    private static List<Point> koLine(Map<String, Object> row, String move) {
+        if (row.get("line") == null || row.get("answer") == null) return null;
+        String[] line = String.valueOf(row.get("line")).split(" ");
+        if (line.length < 3 || !line[0].equals(move) || !line[1].equals(String.valueOf(row.get("answer")))) return null;
+        List<Point> out = new ArrayList<>();
+        for (int i = 2; i < line.length && line[i].matches("[A-HJ-T](1[0-9]|[1-9])"); i++) out.add(Intersection.gtp2point(line[i]));
+        return out.isEmpty() ? null : out;
+    }
+
+    // the line to a ko, from the answer to the capture that takes it, with every move of the
+    // solver's on it read where it is played; null when there is no such line.
+    //
+    // the classifier's own line for the move (koLine) is where it starts, and for a move that
+    // is only a ko that is the line read with the opponent winning every ko
+    // (MoveClassifier.classify keeps the other reading's line only for a move that fails). on
+    // that line the opponent has nothing to choose between living outright and a ko, since it
+    // wins the ko, and the solver's moves are katago's pick in a position where nothing of the
+    // solver's works. so the line alone does not say that the opponent had to take the ko: a
+    // move of the solver's on it can be one after which the opponent lives outright, and the
+    // line then has the opponent play into a ko beside a clean life. the user, of the simple
+    // cut of 2010-02-25-232: "White makes a ko where they could make a clean life in some
+    // paths. for example r13, s13, s12. next white can t13 for clean life instead of r14".
+    //
+    // what says it is the reading of each of those moves at its own turn: only a ko there
+    // means the solver gets the ko against every answer and the opponent lives outright after
+    // none, which is what the line shows. in the user's example S12 reads as only a ko after
+    // R13 S13, and white's T13 is no life: black's T15 on the edge takes the eye (read with
+    // every answer of white's tried and white winning every ko, and at 20,000 visits). shown
+    // that, the user: "Oh, it looks like I was wrong about the T15 move then. I didn't see
+    // that sequence."
+    //
+    // so the line is walked from the answer down, a turn of the solver's at a time:
+    //  - a capture that takes a ko, when the line's move is one, ends it: that is the ko, and
+    //    it is not read;
+    //  - a capture that takes a ko and is not the line's move is read, and ends the line when
+    //    it is only a ko there. katago does not always take a ko as soon as it can: after
+    //    S13 R13 P12 S14 Q13 Q14 at the trimmed cut its line took two stones at P14 first and
+    //    came to the capture at R14 three moves and an exchange elsewhere later, where the ten
+    //    other third moves of that turn have Q13 Q14 and R14 at once. followed as it stood,
+    //    that line had no capture before it left the board, and P12 went in without its ko;
+    //  - else the line's move is read: it has to be only a ko. the answer and the way on are
+    //    then that reading's own (the same as the line's, as a rule).
+    // a move that is not a ko where it is played ends it without a line (the note says which
+    // move, and what it is there), and so does a line with no capture within KO_WAY of the
+    // solver's moves: the move it was the line of keeps its answer, and goes on like any wrong
+    // move. a move the tree's time ran out before reading leaves the classifier's line as it
+    // was and the tree not complete
+    private List<Point> certain(Built b, Extraction e, Node turn, Point p, Point a, List<Point> ko, long until) throws Exception {
+        List<String> path = path(turn);
+        if (path == null || !e.enclosed || !Boolean.parseBoolean(given.getProperty("fromgame.check_levels", "true"))) return ko;
+        String first = Intersection.toGTPloc(p.x, p.y, 19);
+        String whose = first + (path.isEmpty() ? "" : " after " + String.join(" ", path));
+        List<String> to = new ArrayList<>(path);
+        to.add(first);
+        to.add(Intersection.toGTPloc(a.x, a.y, 19));
+        List<Point> out = new ArrayList<>();
+        List<Point> next = ko == null ? List.of() : ko;
+        Node tried = turn.addBasicMove(p.x, p.y);
+        try {
+            Node at = tried.addBasicMove(a.x, a.y);
+            for (int moves = 0; moves < KO_WAY; moves++) {
+                Point s = next.isEmpty() ? null : next.get(0);
+                // the captures of a ko the solver has here, seen on the board
+                List<Point> takes = new ArrayList<>();
+                for (int x = 0; x < 19; x++) {
+                    for (int y = 0; y < 19; y++) {
+                        Point q = new Point(x, y);
+                        if (!at.legalMove(q)) continue;
+                        Node n = at.addBasicMove(x, y);
+                        if (n.getKo() != null) takes.add(q);
+                        at.removeChildNode(n);
+                    }
+                }
+                if (s != null && takes.contains(s)) {
+                    out.add(s);
+                    return out;
+                }
+                for (Point take : takes) {
+                    Map<String, Object> row = level(e, to, Intersection.toGTPloc(take.x, take.y, 19), until);
+                    if (row == null) {
+                        unsure++;
+                        return ko;
+                    }
+                    if ("KO".equals(row.get("level"))) {
+                        System.out.println("the ko of " + whose + " is taken at " + row.get("move") + " after " + String.join(" ", to)
+                                + (s == null ? "" : ", where the classifier's line goes on with " + Intersection.toGTPloc(s.x, s.y, 19)));
+                        out.add(take);
+                        return out;
+                    }
+                }
+                if (s == null || !at.legalMove(s)) break;
+                String move = Intersection.toGTPloc(s.x, s.y, 19);
+                Map<String, Object> row = level(e, to, move, until);
+                if (row == null) {
+                    unsure++;
+                    return ko;
+                }
+                if (!"KO".equals(row.get("level"))) {
+                    String said = "after " + String.join(" ", to) + ": " + CutCheck.leveled(row);
+                    System.out.println("no line to the ko of " + whose + ": " + said);
+                    b.notes.add("NO KO LINE: " + whose + " is only a ko, and the line that showed it went through " + move
+                            + ", which is not a ko where it is played (" + said + "). the line is left out: " + first + " is in the tree with its answer alone");
+                    return null;
+                }
+                Point r = answer(row);
+                at = at.addBasicMove(s.x, s.y);
+                if (r == null || r.x < 0 || r.x >= 19 || r.y < 0 || r.y >= 19 || !at.legalMove(r)) break;
+                at = at.addBasicMove(r.x, r.y);
+                out.add(s);
+                out.add(r);
+                to.add(move);
+                to.add(Intersection.toGTPloc(r.x, r.y, 19));
+                List<Point> on = koLine(row, move);
+                next = on == null ? List.of() : on;
+            }
+        } finally {
+            turn.removeChildNode(tried);
+        }
+        System.out.println("no line to the ko of " + whose + ": no capture that takes a ko after " + String.join(" ", to));
+        b.notes.add("NO KO LINE: " + whose + " is only a ko, and no capture that takes it was found on the way from " + String.join(" ", to)
+                + " (" + KO_WAY + " moves of the solver's at most): " + first + " is in the tree with its answer alone");
+        return null;
+    }
+
+    // the point a reading names as the answer, or null when it names none of the board (the
+    // answer is to play elsewhere)
+    private static Point answer(Map<String, Object> row) {
+        String a = row.get("answer") == null ? "" : String.valueOf(row.get("answer"));
+        return a.matches("[A-HJ-T](1[0-9]|[1-9])") ? Intersection.gtp2point(a) : null;
+    }
+
+    // how many moves of the solver's the way from the answer to the capture of a ko may have
+    private static final int KO_WAY = 5;
+
+    // what a move comes to at its turn with the opponent winning every ko: for a first move
+    // the row the cut's check had for it, or one read now and kept. null when it is not asked,
+    // when the tree's time is up, or when the reading gave nothing
+    private Map<String, Object> level(Extraction e, Node turn, String move, long until) throws Exception {
+        return level(e, path(turn), move, until);
+    }
+
+    // path: the moves that lead to the turn, from the start
+    private Map<String, Object> level(Extraction e, List<String> path, String move, long until) throws Exception {
+        if (path == null) return null;
+        if (path.isEmpty() && firstLevels != null) {
+            for (Map<String, Object> row : firstLevels) if (move.equals(row.get("move"))) return row;
+        }
+        String key = String.join(" ", path) + "|" + move;
+        Map<String, Object> known = belowLevels.get(key);
+        if (known != null) return known;
+        if (stopped || System.currentTimeMillis() > until) return null;
+        List<Map<String, Object>> rows = new CutCheck(given, brain).levels(e, path, List.of(move));
+        if (rows == null || rows.isEmpty()) return null;
+        Map<String, Object> row = rows.get(0);
+        System.out.println("level: " + (path.isEmpty() ? "" : "after " + String.join(" ", path) + ", ") + CutCheck.leveled(row) + ", " + row.get("seconds") + " s");
+        if (path.isEmpty()) {
+            if (firstLevels == null) firstLevels = new ArrayList<>();
+            firstLevels.add(row);
+        } else {
+            belowLevels.put(key, row);
+        }
+        return row;
     }
 
     // a move of the correct tree an answer of the opponent's refutes (shaky) comes out of it,
@@ -813,6 +1212,10 @@ public class ProblemBuilder {
                 if (ri.human != null && ri.kind.equals("wrong")) facts.add(pct(ri.human) + " of what players of the rank that tries it most play here");
                 if (ri.prior != null && ri.kind.equals("wrong")) facts.add("katago's policy " + pct(ri.prior));
                 if (ri.why != null) facts.add(ri.why);
+                if (ri.say != null) {
+                    out.put("comment", ri.say);
+                    facts.add("the file says here: \"" + ri.say + "\"");
+                }
             } else {
                 out.put("kind", good ? "right" : "open");
                 if (c != null) {
@@ -917,6 +1320,9 @@ public class ProblemBuilder {
                 copy.result = Intersection.RIGHT;
                 counts[0]++;
             }
+            // what the file says at the move ("only ko", unclean)
+            RefutationGenerator.Info ri = b.refutations.info.get(baby);
+            if (ri != null && ri.say != null && baby.result != Intersection.RIGHT) copy.addAct(new CommentAction(ri.say));
             graft(b, baby, copy, counts);
         }
     }

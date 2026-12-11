@@ -86,6 +86,7 @@ public class GameProblemServer {
         server.createContext("/api/extract", ex -> act(ex, () -> extract(intParam(ex, "margin", -1))));
         server.createContext("/api/without", ex -> act(ex, () -> without(query(ex).getOrDefault("stones", ""))));
         server.createContext("/api/toggle", ex -> act(ex, () -> toggle(intParam(ex, "x", -1), intParam(ex, "y", -1), query(ex).get("color"))));
+        server.createContext("/api/edit", ex -> act(ex, () -> edit(query(ex).get("take"), query(ex).get("put"))));
         server.createContext("/api/check", ex -> act(ex, this::check));
         server.createContext("/api/solve", ex -> act(ex, () -> solve(query(ex).getOrDefault("frame", "standalone"),
                 query(ex).getOrDefault("depth", "normal"), !"false".equals(query(ex).get("wrong")), !"false".equals(query(ex).get("check")))));
@@ -230,6 +231,11 @@ public class GameProblemServer {
                     System.out.println("left out as no part of the problem: " + EnclosedCut.names(e.without) + " (" + before + " stones before, " + e.stones() + " now)");
                 }
             }
+            // and made simpler: the group's stones that hold no liberty become the wall
+            // (CutCheck.simpler)
+            int tidied = e.stones();
+            c = check.simpler(e, c, 0);
+            if (e.stones() != tidied) System.out.println("made simpler: " + tidied + " stones before, " + e.stones() + " now");
         }
         synchronized (this) {
             if (e == extraction) checked = c;
@@ -289,6 +295,7 @@ public class GameProblemServer {
         checked = null;
         if (e.enclosed) {
             // no walls and no area to widen: a stone goes or comes wherever the click is
+            e.remember();
             if (e.added.board[x][y].stone != Intersection.EMPTY) {
                 e.added.board[x][y].stone = Intersection.EMPTY;
                 e.patches.remove(new Point(x, y));
@@ -302,6 +309,8 @@ public class GameProblemServer {
                     int nx = x + dx, ny = y + dy;
                     if (nx >= 0 && ny >= 0 && nx < 19 && ny < 19) e.region[nx][ny] = true;
                 }
+            // what the change shuts off from the group is inside no more
+            e.mend();
         } else if (e.wall[x][y] && e.stone(x, y) == Intersection.EMPTY) {
             int now = e.frame.board[x][y].stone;
             boolean said = e.wallSaid.board[x][y].stone != Intersection.EMPTY;
@@ -320,6 +329,18 @@ public class GameProblemServer {
         saved = null;
     }
 
+    // stones taken out of the cut and put into it by name, as cmd=game-try does it
+    // (GameProblems.edit): take=N19,O18 and put=BM16,WB12. a stone is taken before one is
+    // put, so one can go where the cut had a stone of the other color, which a click cannot do
+    synchronized void edit(String take, String put) throws Exception {
+        busy();
+        if (extraction == null) throw new IllegalArgumentException("there is no problem to edit yet");
+        checked = null;
+        GameProblems.edit(extraction, take, put);
+        built = null;
+        saved = null;
+    }
+
     synchronized void solve(String frame, String depth, boolean wrong, boolean check) throws Exception {
         busy();
         if (extraction == null || extraction.empty()) throw new IllegalArgumentException("there is no problem to make a tree for");
@@ -330,13 +351,21 @@ public class GameProblemServer {
         start("making the tree", () -> {
             ProblemBuilder pb = new ProblemBuilder(props, brain());
             builder = pb;
+            // what the cut's check made of its first moves with the opponent winning every ko:
+            // one that is only a ko beside one that is clean goes into the tree as a wrong move
+            CutCheck.Result before;
+            synchronized (this) {
+                before = e == extraction ? checked : null;
+            }
+            if (before != null) pb.firstLevels(before.levels);
             ProblemBuilder.Built b = pb.build(game, turn, e, frame, depth, wrong, check);
             synchronized (this) {
                 // a tree made of a problem the site has says so first of all
                 CutCheck.Result c = e == extraction ? checked : null;
                 if (c != null && c.twins != null) b.notes.addAll(0, c.twins.loud());
-                // and so does one whose first move is only a ko with the opponent winning them
-                if (c != null) b.notes.addAll(0, CutCheck.loud(c.levels));
+                // and so does one with a first move left in it as correct that is only a ko
+                // with the opponent winning them
+                b.notes.addAll(0, CutCheck.loud(pb.firstLevels() != null ? pb.firstLevels() : c == null ? null : c.levels, b.unclean));
                 built = b;
             }
             System.out.println("tree made in " + b.seconds + " s: " + b.rightLines + " correct lines, " + b.wrongMoves + " wrong moves and answers");
@@ -541,6 +570,9 @@ public class GameProblemServer {
                 inside.add(sb.toString());
             }
             for (Point p : e.patches) patches.add(Intersection.toGTPloc(p.x, p.y, 19));
+            // the stones that were the group's and are the wall's (Simplify) are stones the
+            // game does not have either
+            for (Point p : e.turned) patches.add(Intersection.toGTPloc(p.x, p.y, 19));
             for (Point p : e.leftOut) leftOut.add(Intersection.toGTPloc(p.x, p.y, 19));
             x.put("inside", inside);
             x.put("patches", patches);
@@ -628,6 +660,7 @@ public class GameProblemServer {
             t.put("open", b.open);
             t.put("taken", b.taken);
             t.put("doubts", b.doubts);
+            t.put("unclean", b.unclean);
             if (b.tried != null) {
                 Map<String, Object> au = new LinkedHashMap<>();
                 au.put("turns", b.tried.turns());

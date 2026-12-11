@@ -105,11 +105,13 @@ public class GameFrame {
         return iso;
     }
 
-    // the game's own position, the solver to play: the board people's play is asked on
+    // the game's own position, the solver to play: the board people's play is asked on. where
+    // the cut was changed by hand the same changes are made on it (Extraction.asked): the
+    // game's board would be asked about a position the problem no longer is
     public static Node gameBoard(Extraction e) {
         Node game = new Node(null);
         for (int x = 0; x < 19; x++)
-            for (int y = 0; y < 19; y++) game.board.board[x][y].stone = e.board.board[x][y].stone;
+            for (int y = 0; y < 19; y++) game.board.board[x][y].stone = e.asked(x, y);
         game.defaultToMoveColor = e.solver;
         game.addXtraTag("PL", e.solver == Intersection.BLACK ? "B" : "W");
         return game;

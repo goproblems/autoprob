@@ -639,6 +639,19 @@ public class RefutationGenerator {
     // a move that passed at the tree's visits and that the deeper look found an answer to
     // (shaky): it is a wrong move after all, and goes in with that answer
     public void wrongWith(Node node, Point p, double humanShare, Shaky found) throws Exception {
+        wrongWith(node, p, humanShare, found, null, null);
+    }
+
+    // ko, say: for a move that is only a ko (ProblemBuilder.unclean), the moves the reading
+    // goes on with after the answer, the solver's first, on its way to the solver's capture
+    // that takes the ko, and what the file is to say there. they go in under the answer as
+    // far as the first move of the solver's that takes a ko, which gets that comment and
+    // nothing after it, when they can be played and one of them does take a ko: the solver
+    // who plays the move, gets the answer and takes the ko is told what the move came to,
+    // where a capture the tree lacks would be off the path on the site and tell nothing. they
+    // go in ahead of the line's other tries, which leave a move that takes a ko out (goOn).
+    // returns the capture when it went in
+    public Node wrongWith(Node node, Point p, double humanShare, Shaky found, List<Point> ko, String say) throws Exception {
         Node tried = node.addBasicMove(p.x, p.y);
         Info wi = new Info();
         wi.kind = "wrong";
@@ -651,8 +664,41 @@ public class RefutationGenerator {
         info.put(answered, ai);
         added += 2;
         System.out.println("wrong move " + node.printPath2Here() + Intersection.toGTPloc(p.x, p.y, 19) + String.format(": played %.2f, ", humanShare) + wi.why);
+        Node taken = null;
+        if (ko != null) {
+            // the way to the capture, the solver's moves and the opponent's by turns
+            List<Node> way = new ArrayList<>();
+            Node at = answered;
+            for (int i = 0; i < ko.size() && taken == null; i++) {
+                Point q = ko.get(i);
+                if (!at.legalMove(q)) break;
+                at = at.addBasicMove(q.x, q.y);
+                way.add(at);
+                if (i % 2 == 0 && at.getKo() != null) taken = at;
+            }
+            if (taken == null) {
+                if (!way.isEmpty()) answered.removeChildNode(way.get(0));
+            } else {
+                for (int i = 0; i < way.size(); i++) {
+                    Node n = way.get(i);
+                    Info ki = new Info();
+                    ki.kind = i % 2 == 0 ? "wrong" : "refutes";
+                    if (i % 2 == 0) ki.human = played(n.mom, ko.get(i));
+                    if (n == taken) {
+                        ki.why = "takes the ko, which the opponent takes back after a threat; the line ends here";
+                        ki.say = say;
+                    } else if (i % 2 == 0) {
+                        ki.why = "on the way to the ko the move comes to";
+                    }
+                    info.put(n, ki);
+                    added++;
+                }
+                System.out.println("ko end " + taken.mom.printPath2Here() + Intersection.toGTPloc(taken.findMove().x, taken.findMove().y, 19) + ": \"" + say + "\"");
+            }
+        }
         pending.add(answered);
         goOn();
+        return taken;
     }
 
     // the wrong moves and answers added so far
@@ -677,6 +723,7 @@ public class RefutationGenerator {
         public Double prior;     // katago's policy for it
         public String why;       // what the judge makes of it
         public boolean game;     // the move the game went on with
+        public String say;       // what the file says at the move, as a comment: "only ko"
     }
 
     public RefutationGenerator(Properties props, KataBrain brain, IsolatedProblem iso) {

@@ -55,6 +55,12 @@ public class Extraction {
     // stones of the game's on the wall's side that the problem leaves out, since they only
     // stand behind the wall (EnclosedCut.trim)
     public final List<Point> trimmed = new ArrayList<>();
+    // stones of the group's that the problem has as stones of the wall: they held no liberty
+    // of their own (Simplify). they are in added too, in the wall's color
+    public final List<Point> turned = new ArrayList<>();
+    // the defender's stones that live whatever happens in the fight, as the cut found them:
+    // kept for the wall to be mended again when the cut is made simpler
+    public final boolean[][] living = new boolean[19][19];
     // stones of the defender's near the group that the problem leaves out, and its chains
     // near the group that live whatever happens in the fight
     public final List<Point> leftOut = new ArrayList<>();
@@ -95,6 +101,7 @@ public class Extraction {
                 shown[x][y] = o.shown[x][y];
                 inside[x][y] = o.inside[x][y];
                 wall[x][y] = o.wall[x][y];
+                living[x][y] = o.living[x][y];
                 added.board[x][y].stone = o.added.board[x][y].stone;
                 frame.board[x][y].stone = o.frame.board[x][y].stone;
                 wallSaid.board[x][y].stone = o.wallSaid.board[x][y].stone;
@@ -102,6 +109,7 @@ public class Extraction {
         put(stakes, o.stakes);
         put(patches, o.patches);
         put(trimmed, o.trimmed);
+        put(turned, o.turned);
         put(leftOut, o.leftOut);
         put(friends, o.friends);
         put(without, o.without);
@@ -109,6 +117,10 @@ public class Extraction {
         put(cuts, o.cuts);
         put(notes, o.notes);
         put(frameNotes, o.frameNotes);
+        // a cut made again is as it was made: nothing was changed in it by hand yet
+        madeInside = null;
+        madeJoined = null;
+        madeStakes = null;
     }
 
     private static <T> void put(List<T> mine, List<T> theirs) {
@@ -156,6 +168,128 @@ public class Extraction {
         for (int x = 0; x < 19; x++)
             for (int y = 0; y < 19; y++) if (stone(x, y) != Intersection.EMPTY) n++;
         return n;
+    }
+
+    // ---- stones taken out or put in by hand ----
+
+    // the pocket, the stones at stake, the side that is after them and the group's part of
+    // the pocket, as the cut was made: kept at the first change by hand, so that a stone
+    // taken out and put back gives the cut as it was
+    private boolean[][] madeInside, madeJoined;
+    private List<Point> madeStakes;
+    private int madeAttacker;
+    // and its stones as it was made: which of the game's it had, and the ones put in beside them
+    private boolean[][] madeShown;
+    private int[][] madeAdded;
+
+    // whether a stone was taken out or put in by hand: such a cut is left as its maker has it
+    public boolean byHand() {
+        return madeInside != null;
+    }
+
+    // before a stone is taken out or put in by hand
+    public void remember() {
+        if (madeInside != null) return;
+        madeInside = new boolean[19][19];
+        for (int x = 0; x < 19; x++) madeInside[x] = inside[x].clone();
+        madeStakes = new ArrayList<>(stakes);
+        madeAttacker = attacker();
+        madeJoined = joined();
+        madeShown = new boolean[19][19];
+        madeAdded = new int[19][19];
+        for (int x = 0; x < 19; x++) {
+            madeShown[x] = shown[x].clone();
+            for (int y = 0; y < 19; y++) madeAdded[x][y] = added.board[x][y].stone;
+        }
+    }
+
+    // the stone a point holds on the board people's play is asked on (GameFrame.gameBoard):
+    // the game's, with the changes made by hand made there too. a stone of the game's that
+    // the cut had as it was made and has no more is gone, and where the stones put in beside
+    // the game's are not what they were as the cut was made, the point is as the cut has it
+    // now. the changes the cut makes by its own rules are not made there (a stone the cut
+    // leaves out stays on that board, and a stone the cut adds to its wall is not on it), so
+    // for a cut nobody touched this is the game's board, as it was before 2026-12-09.
+    //
+    // made for the cut of 2010-02-25-232 with its top made simple, where white's P16 was
+    // taken off to leave the group one liberty on top. on the game's board the stone stood,
+    // so P16 was a move nobody could play there, and the tree had no answer to it; on the
+    // problem's own board the difficulty's reading has it as a move one player in nine
+    // tries. the stone gone from the board that is asked, it is the wrong first move most
+    // played after S16
+    public int asked(int x, int y) {
+        int game = board.board[x][y].stone;
+        if (madeInside == null) return game;
+        int now = added.board[x][y].stone;
+        if (now != madeAdded[x][y] && now != Intersection.EMPTY) return now;
+        if (madeShown[x][y] && !shown[x][y]) return Intersection.EMPTY;
+        return game;
+    }
+
+    // the part of the inside that is the group's: the inside points that hold no stone of the
+    // attacker's (one at stake is part of the fight), taken region by region along the lines,
+    // and of those regions the ones that hold a stone at stake or hold or touch a stone of
+    // the defender's
+    private boolean[][] joined() {
+        int defender = madeAttacker == Intersection.BLACK ? Intersection.WHITE : Intersection.BLACK;
+        boolean[][] out = new boolean[19][19], seen = new boolean[19][19];
+        for (int x0 = 0; x0 < 19; x0++)
+            for (int y0 = 0; y0 < 19; y0++) {
+                if (seen[x0][y0] || !free(x0, y0)) continue;
+                List<Point> part = new ArrayList<>();
+                java.util.ArrayDeque<Point> todo = new java.util.ArrayDeque<>();
+                todo.add(new Point(x0, y0));
+                seen[x0][y0] = true;
+                boolean held = false;
+                while (!todo.isEmpty()) {
+                    Point p = todo.poll();
+                    part.add(p);
+                    int own = stone(p.x, p.y);
+                    if (own == defender || (own != Intersection.EMPTY && stakes.contains(p))) held = true;
+                    for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                        int x = p.x + d[0], y = p.y + d[1];
+                        if (x < 0 || y < 0 || x >= 19 || y >= 19) continue;
+                        if (stone(x, y) == defender) held = true;
+                        if (!seen[x][y] && free(x, y)) {
+                            seen[x][y] = true;
+                            todo.add(new Point(x, y));
+                        }
+                    }
+                }
+                if (held) for (Point p : part) out[p.x][p.y] = true;
+            }
+        return out;
+    }
+
+    private boolean free(int x, int y) {
+        return inside[x][y] && (stone(x, y) != madeAttacker || stakes.contains(new Point(x, y)));
+    }
+
+    // after stones were taken out or put in by hand (remember() comes before). a stone at
+    // stake that is gone, or is a stone of the other color now, is at stake no more. and a
+    // part of the pocket that was the group's as the cut was made and is not any more, since
+    // the stones that made it so are gone or the attacker's stones now shut it off, is no
+    // part of the problem: no move is looked for there (the tree tries every point inside,
+    // and what people play is asked for inside only). what was never the group's is left as
+    // it was. made for 2010-02-25-232, whose tail of four stones up to the top edge was taken
+    // off and the wall closed where the tail had joined the group: that left seven empty
+    // points at the top inside (L19 to P19, O18, M17) with nothing of the group's near them
+    public void mend() {
+        if (madeInside == null) return;
+        List<Point> left = new ArrayList<>();
+        for (Point p : madeStakes) {
+            int own = stone(p.x, p.y);
+            if (own != Intersection.EMPTY && own == board.board[p.x][p.y].stone) left.add(p);
+        }
+        stakes.clear();
+        // with nothing left at stake the cut is no problem any more: the stakes stay as they
+        // were made, and the check says what it makes of that
+        stakes.addAll(left.isEmpty() ? madeStakes : left);
+        for (int x = 0; x < 19; x++)
+            for (int y = 0; y < 19; y++) inside[x][y] = madeInside[x][y];
+        boolean[][] now = joined();
+        for (int x = 0; x < 19; x++)
+            for (int y = 0; y < 19; y++) if (madeJoined[x][y] && !now[x][y]) inside[x][y] = false;
     }
 
     public int wallStones() {

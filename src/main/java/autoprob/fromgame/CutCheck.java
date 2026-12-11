@@ -312,9 +312,24 @@ public class CutCheck {
     // move asked about as a line marked right. costs a minute to six a move, so it is asked
     // last
     public List<Map<String, Object>> levels(Extraction e, List<String> firsts) throws Exception {
+        return levels(e, List.of(), firsts);
+    }
+
+    // the same for moves of the solver's below the first: path is the moves that lead to the
+    // turn, from the start, the solver's and the opponent's by turns (none for the first
+    // move), and each of moves is asked about there. the tree's builder reads every turn
+    // that has more than one move this way (ProblemBuilder.unclean)
+    public List<Map<String, Object>> levels(Extraction e, List<String> path, List<String> firsts) throws Exception {
         if (!Boolean.parseBoolean(props.getProperty("fromgame.check_levels", "true")) || firsts.isEmpty()) return null;
-        String color = e.solver == Intersection.BLACK ? "B" : "W";
+        String color = e.solver == Intersection.BLACK ? "B" : "W", other = e.solver == Intersection.BLACK ? "W" : "B";
         StringBuilder sgf = new StringBuilder("(").append(e.problemRoot().outputSGF(true));
+        List<String> at = new ArrayList<>();
+        for (int i = 0; i < path.size(); i++) {
+            String c = i % 2 == 0 ? color : other;
+            Point p = Intersection.gtp2point(path.get(i));
+            sgf.append(';').append(c).append('[').append((char) ('a' + p.x)).append((char) ('a' + p.y)).append(']');
+            at.add(c + " " + path.get(i));
+        }
         for (String m : firsts) {
             Point p = Intersection.gtp2point(m);
             sgf.append("(;").append(color).append('[').append((char) ('a' + p.x)).append((char) ('a' + p.y)).append("]C[RIGHT])");
@@ -330,7 +345,7 @@ public class CutCheck {
         List<Map<String, Object>> rows = new ArrayList<>();
         for (String m : firsts) {
             long started = System.currentTimeMillis();
-            MoveClassifier.Verdict v = levels.level(List.of(), color + " " + m);
+            MoveClassifier.Verdict v = levels.level(at, color + " " + m);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("move", m);
             row.put("level", v.level.name());
@@ -343,6 +358,12 @@ public class CutCheck {
                     String name = s.replaceFirst("^[BW] ", "");
                     Point q = name.equalsIgnoreCase("pass") ? null : Intersection.gtp2point(name);
                     line.add(q == null || e.region[q.x][q.y] ? name : "elsewhere");
+                }
+                // below the first move the classifier's line starts at the start of the problem:
+                // the moves that lead to the turn come off, so that it begins with the move
+                // asked about and its answer, as a first move's does
+                if (!path.isEmpty() && line.size() > path.size() && line.subList(0, path.size()).equals(path)) {
+                    line = new ArrayList<>(line.subList(path.size(), line.size()));
                 }
                 row.put("line", String.join(" ", line).replace("elsewhere elsewhere", "(an exchange elsewhere)"));
                 // the opponent's answer the line goes by, when the classifier names none: its
@@ -358,9 +379,18 @@ public class CutCheck {
 
     // the levels that are not clean, as notes for a tree that is made all the same
     public static List<String> loud(List<Map<String, Object>> levels) {
+        return loud(levels, null);
+    }
+
+    // except: the first moves the tree has taken out of its correct lines for it and put in as
+    // wrong ones (ProblemBuilder.unclean), which need no warning
+    public static List<String> loud(List<Map<String, Object>> levels, List<String> except) {
         List<String> out = new ArrayList<>();
         if (levels == null) return out;
-        for (Map<String, Object> row : levels) if (!"CLEAN".equals(row.get("level"))) out.add("NOT CLEAN: " + leveled(row));
+        for (Map<String, Object> row : levels) {
+            if ("CLEAN".equals(row.get("level")) || (except != null && except.contains(String.valueOf(row.get("move"))))) continue;
+            out.add("NOT CLEAN: " + leveled(row));
+        }
         return out;
     }
 
@@ -494,6 +524,84 @@ public class CutCheck {
             }
         }
         return kept;
+    }
+
+    // the cut made simpler (Simplify): the group's stones that hold no liberty of their own
+    // become stones of the wall, and the wall is made again round what is left. like the
+    // stones left out by tidy this is only proposed by where the stones stand: the simpler
+    // cut is checked as it is, and takes the place of the first when it reads as the first
+    // did and has fewer stones. otherwise the cut stays as it was, with a note that says why.
+    //
+    // e: the cut, which becomes the one that is kept. first: the check of e as it is. most: as
+    // for check. returns the check of the cut that is kept. a cut that is no problem as it is,
+    // or was changed by hand, is left alone.
+    //
+    // costs a second check for a cut that has such stones, a minute or two
+    public Result simpler(Extraction e, Result first, int most) throws Exception {
+        if (!Simplify.on(props) || first == null || e.from == null) return first;
+        if (rank(first) == 0 || first.working.isEmpty()) return first;
+        Extraction smaller = new Simplify(props).propose(e);
+        if (smaller == null) return first;
+        String their = Intersection.color2name(GameRecord.other(e.attacker()), true).toLowerCase();
+        String wall = Intersection.color2name(e.attacker(), true).toLowerCase();
+        // the stones of the group's that are gone: the ones that are wall stones now, and the
+        // ones the wall did not need there either
+        List<Point> gone = new ArrayList<>(), walls = new ArrayList<>(smaller.turned);
+        for (int x = 0; x < 19; x++)
+            for (int y = 0; y < 19; y++) {
+                if (e.inside[x][y] && e.stone(x, y) != Intersection.EMPTY && !smaller.inside[x][y]) gone.add(new Point(x, y));
+            }
+        Result second = once(smaller, most);
+        second.clumps = new Clutter(props).clumps(smaller, second.looks, second.working);
+        String why = differs(first, second);
+        if (why == null) why = answered(e, first, smaller, second);
+        String names = EnclosedCut.names(gone), hold = gone.size() == 1 ? "holds" : "hold";
+        if (why == null) {
+            String note;
+            synchronized (e) {
+                int before = e.stones();
+                e.take(smaller);
+                note = names + " of " + their + "'s " + hold + " no liberty of " + (gone.size() == 1 ? "its" : "their") + " own: the problem has "
+                        + (walls.isEmpty() ? "none of them" : wall + "'s wall there (" + EnclosedCut.names(walls) + ")") + ", and the wall is made again round what is left ("
+                        + before + " stones before, " + e.stones() + " now). The problem reads the same";
+                e.notes.add(note);
+            }
+            second.notes.add(note);
+            second.seconds += first.seconds;
+            return second;
+        }
+        String note = names + " of " + their + "'s " + hold + " no liberty of " + (gone.size() == 1 ? "its" : "their") + " own and " + (gone.size() == 1 ? "stays" : "stay")
+                + " all the same: " + why.replace("without them", "with the wall there");
+        e.notes.add(note);
+        first.notes.add(note);
+        first.seconds += second.seconds;
+        return first;
+    }
+
+    // one move deeper than the first moves: after each first move that works, every point
+    // inside as the opponent's answer, read on both cuts. where the one has the solver still
+    // getting there and the other has it failing, the simpler cut is another problem: said,
+    // or null when they agree everywhere. the first moves alone would not show a wall stone
+    // that changes what the opponent can do after the right move. a reading that is unclear
+    // on either cut says nothing (the solver is to move in these, and katago then gambles on
+    // a ko where it is a little behind). costs two short readings for every point inside
+    private String answered(Extraction was, Result first, Extraction now, Result second) throws Exception {
+        if (first.own == null || second.own == null) return null;
+        for (String move : second.working) {
+            for (int y = 0; y < 19; y++)
+                for (int x = 0; x < 19; x++) {
+                    if (!now.inside[x][y] || now.stone(x, y) != Intersection.EMPTY) continue;
+                    String answer = Intersection.toGTPloc(x, y, 19);
+                    if (answer.equals(move)) continue;
+                    String[] line = {move, answer};
+                    String a = reads(was, first.own, line, tryVisits), b = reads(now, second.own, line, tryVisits);
+                    if ((a.equals("works") && b.equals("fails")) || (a.equals("fails") && b.equals("works"))) {
+                        return "with the wall there " + move + " " + answer + " " + b + " for " + Intersection.color2name(now.solver, true).toLowerCase()
+                                + ", and as the cut was it " + a;
+                    }
+                }
+        }
+        return null;
     }
 
     // how a cut made smaller reads differently from the cut it was made from, or null when it

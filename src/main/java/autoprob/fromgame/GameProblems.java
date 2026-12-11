@@ -11,7 +11,9 @@ import autoprob.validate.MovePath;
 // the commands that make problems from games:
 //   cmd=game-assess path=<game.sgf> [turn=<n>]   what katago makes of one position, printed
 //   cmd=game-solve path=<game.sgf> [turn=<n>]    the problem cut from that position and its
-//                                                tree, printed. tree=false for the cut alone,
+//                                                tree, printed. tree=false for the cut alone
+//                                                (simpler=true: and what Simplify would make
+//                                                of it, not checked),
 //                                                and with probe=true how it reads on its own,
 //                                                held against the game (CutCheck). for a tree:
 //                                                frame=standalone (on its own: behind the
@@ -266,7 +268,7 @@ public class GameProblems {
         if (!Clutter.on(props) || e.empty() || !e.enclosed || e.open) return null;
         int before = e.stones();
         String was = e.alone();
-        CutCheck.Result c = check.tidy(e, check.check(e), 0);
+        CutCheck.Result c = check.simpler(e, check.tidy(e, check.check(e), 0), 0);
         if (e.stones() != before) {
             System.out.println("the cut as it was made, " + before + " stones:");
             System.out.println(was);
@@ -276,9 +278,19 @@ public class GameProblems {
 
     // whether anything was changed
     private boolean edit(Extraction e) {
-        String take = props.getProperty("take", ""), put = props.getProperty("put", "");
+        return edit(e, props.getProperty("take", ""), props.getProperty("put", ""));
+    }
+
+    // the same for the page (/api/edit). a stone is taken before one is put, so that a stone
+    // can go where the cut had one of the other color: put=BM16 with take=M16, which a click
+    // on the page cannot do (there a point with a stone of the game's only shows or hides it).
+    // what the change shuts off from the group is inside no more (Extraction.mend)
+    static boolean edit(Extraction e, String take, String put) {
+        if (take == null) take = "";
+        if (put == null) put = "";
         if (take.isBlank() && put.isBlank()) return false;
         if (!e.enclosed) throw new IllegalArgumentException("take= and put= are for a group cut in its enclosure");
+        e.remember();
         for (String t : take.split(",")) {
             if (t.isBlank()) continue;
             java.awt.Point q = autoprob.go.Intersection.gtp2point(t.trim().toUpperCase());
@@ -299,6 +311,7 @@ public class GameProblems {
                     if (nx >= 0 && ny >= 0 && nx < 19 && ny < 19) e.region[nx][ny] = true;
                 }
         }
+        e.mend();
         return true;
     }
 
@@ -338,6 +351,17 @@ public class GameProblems {
                 System.out.println("the problem (+ a stone the game does not have, * at stake, a comma for a point inside):");
                 System.out.println(e.alone());
                 if ("false".equals(props.getProperty("tree"))) {
+                    // simpler=true with the cut alone: what Simplify would make of it, by where
+                    // the stones stand and not checked (a look at the rule, which asks katago
+                    // nothing)
+                    if (!more && "true".equals(props.getProperty("simpler"))) {
+                        Extraction s = new Simplify(props).propose(e);
+                        if (s == null) System.out.println("made simpler: nothing to make simpler");
+                        else {
+                            System.out.println("made simpler, not checked: " + e.stones() + " stones before, " + s.stones() + " now; turned " + EnclosedCut.names(s.turned));
+                            System.out.println(s.alone());
+                        }
+                    }
                     if ("true".equals(props.getProperty("probe"))) {
                         CutCheck check = checker;
                         CutCheck.Result c = tidy != null && !edited ? tidy : check.check(e);
@@ -389,10 +413,14 @@ public class GameProblems {
                 levels = new CutCheck(props, brain).levels(e, java.util.List.of(a.local.best));
                 if (levels != null) for (java.util.Map<String, Object> row : levels) System.out.println("level: " + CutCheck.leveled(row) + ", " + row.get("seconds") + " s");
             }
-            ProblemBuilder.Built b = new ProblemBuilder(props, brain).build(game, turn, e, frame,
+            // a first move the tree finds beside it is read the same way there, and one that is
+            // only a ko beside a clean one goes in as a wrong move (ProblemBuilder.unclean)
+            ProblemBuilder pb = new ProblemBuilder(props, brain);
+            pb.firstLevels(levels);
+            ProblemBuilder.Built b = pb.build(game, turn, e, frame,
                     props.getProperty("depth", "normal"), !"false".equals(props.getProperty("wrong")), "true".equals(props.getProperty("check")));
             if (site != null) b.notes.addAll(0, site.loud());
-            b.notes.addAll(0, CutCheck.loud(levels));
+            b.notes.addAll(0, CutCheck.loud(pb.firstLevels() != null ? pb.firstLevels() : levels, b.unclean));
             System.out.println();
             System.out.println("the problem as it is shown:");
             System.out.println(e.framePicture());

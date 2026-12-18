@@ -61,6 +61,7 @@ public class EnclosedCut {
     // has to lie between for the others round it to stay (fromgame.trim_point_stones)
     private final String trimShutIn;
     private final int trimPointStones;
+    private final String trimPoint;
     // whether a chain within reach that is the tail of living stones outside is left out
     // (fromgame.tail_out): off only to see what the rule changes
     private final boolean tailOut;
@@ -91,6 +92,7 @@ public class EnclosedCut {
         trimOpening = props.getProperty("fromgame.trim_opening", "joined");
         trimShutIn = props.getProperty("fromgame.trim_shut_in", "needed");
         trimPointStones = Integer.parseInt(props.getProperty("fromgame.trim_point_stones", "2"));
+        trimPoint = props.getProperty("fromgame.trim_point", "joins");
         tailOut = Boolean.parseBoolean(props.getProperty("fromgame.tail_out", "true"));
     }
 
@@ -400,7 +402,14 @@ public class EnclosedCut {
     // - stands round a point of the wall's own that the defender cannot play at: an empty
     //   point with nothing but wall stones next to it joins them as surely as a stone would,
     //   and with one of them gone it is a cutting point (D9 at the first sample position: it
-    //   is all that keeps black out of D10, between two stones of the wall);
+    //   is all that keeps black out of D10, between two stones of the wall). that holds where
+    //   the point is what joins the stones the wall needs there. where those are one chain
+    //   already through the stone at the corner between them, the point joins nothing and
+    //   the others round it are there for no reason (fromgame.trim_point=joins; "any" keeps
+    //   them whether the point joins or not, as it was until 2026-12-10). at the cut of
+    //   2010-02-25-391, made simpler, the point G16 lies between F16 and G15, which F15 holds
+    //   together: G17 and H16 on its other two sides touched nothing, and stayed, and F17 and
+    //   H15 stayed to hold those two;
     // - holds such stones together: without it they would be one chain no longer;
     // - or its chain would be short of liberties without it (fromgame.trim_liberties), which
     //   makes a wall the defender can attack from outside.
@@ -431,6 +440,7 @@ public class EnclosedCut {
                 for (int y = 0; y < 19; y++) {
                     opening[x][y] = !inner[x][y] && e.stone(x, y) == Intersection.EMPTY && beside(inner, x, y);
                 }
+            boolean marked = false;
             for (int x = 0; x < 19; x++)
                 for (int y = 0; y < 19; y++) {
                     if (needed[x][y] || e.stone(x, y) != attacker || e.inside[x][y]) continue;
@@ -442,12 +452,15 @@ public class EnclosedCut {
                             : trimOpening.equals("joined") && lengthens(e, opening, needed, x, y);
                     if (touches(e, inner, x, y, attacker) || bounds || given) {
                         needed[x][y] = true;
-                        grew = true;
+                        marked = true;
                     }
                 }
+            if (marked) grew = true;
             // the stones round a point of the wall's own: all of them are needed when the
-            // point lies between stones that are (fromgame.trim_point_stones of them, 2)
-            for (int x = 0; x < 19; x++)
+            // point lies between stones that are (fromgame.trim_point_stones of them, 2) and
+            // is what joins those. looked at once the stones that touch are all found, since
+            // whether the point joins anything depends on them
+            for (int x = 0; x < 19 && !marked; x++)
                 for (int y = 0; y < 19; y++) {
                     if (e.stone(x, y) != Intersection.EMPTY || inner[x][y]) continue;
                     boolean own = true, all = true;
@@ -460,6 +473,7 @@ public class EnclosedCut {
                         else all = false;
                     }
                     if (!own || some < trimPointStones || all) continue;
+                    if (trimPoint.equals("joins") && joined(e, attacker, needed, x, y)) continue;
                     for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                         int nx = x + d[0], ny = y + d[1];
                         if (nx >= 0 && ny >= 0 && nx < 19 && ny < 19) needed[nx][ny] = true;
@@ -513,6 +527,42 @@ public class EnclosedCut {
                 }
             }
         }
+    }
+
+    // whether the stones the wall needs round an empty point are one chain already without
+    // the point: through needed stones among the eight points round it, which for two that
+    // stand on sides next to each other is the stone at the corner between them. two on
+    // opposite sides are never joined that way: what could join them there is the stones on
+    // the other two sides, which are the ones in question
+    private static boolean joined(Extraction e, int attacker, boolean[][] needed, int x, int y) {
+        boolean[][] ring = new boolean[3][3], seen = new boolean[3][3];
+        java.util.ArrayDeque<int[]> todo = new java.util.ArrayDeque<>();
+        int sides = 0, reached = 0;
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++) {
+                int nx = x + dx, ny = y + dy;
+                if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= 19 || ny >= 19) continue;
+                if (e.stone(nx, ny) != attacker || e.inside[nx][ny] || !needed[nx][ny]) continue;
+                ring[dx + 1][dy + 1] = true;
+                if (dx == 0 || dy == 0) {
+                    sides++;
+                    if (todo.isEmpty()) {
+                        todo.add(new int[]{dx + 1, dy + 1});
+                        seen[dx + 1][dy + 1] = true;
+                    }
+                }
+            }
+        while (!todo.isEmpty()) {
+            int[] c = todo.poll();
+            if (c[0] == 1 || c[1] == 1) reached++;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int cx = c[0] + d[0], cy = c[1] + d[1];
+                if (cx < 0 || cy < 0 || cx > 2 || cy > 2 || (cx == 1 && cy == 1) || !ring[cx][cy] || seen[cx][cy]) continue;
+                seen[cx][cy] = true;
+                todo.add(new int[]{cx, cy});
+            }
+        }
+        return sides > 0 && reached == sides;
     }
 
     // whether a stone stands at a corner of an opening with a stone the wall needs between:

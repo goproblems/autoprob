@@ -244,7 +244,9 @@ unnecessary stones". So a stone of the game's on the wall's side stays when it
 - stands round a point of the wall's own that the defender cannot play at, which joins the
   stones round it as surely as a stone would. D9 at the first sample is all that keeps Black
   out of D10, between two stones of the wall. Two of the stones round such a point have to be
-  needed already: a point with one needed stone beside it joins nothing;
+  needed already (a point with one needed stone beside it joins nothing), and the point has
+  to be what joins them: where the two are one chain already through the stone at the corner
+  between them, the others round the point are there for no reason;
 - holds such stones together (without it they would be one chain no longer);
 - or leaves its chain with fewer than `fromgame.trim_liberties` (4) liberties when it goes.
 
@@ -277,6 +279,19 @@ the search) 18 cuts lose stones, 40 in all (1,560 to 1,520): most one to three, 
 keep every stone of the game's they had before; `2010-02-23-247` now leaves out F10 and
 G10 beside L12. `fromgame.trim_corner=any`, `fromgame.trim_opening=corner`,
 `fromgame.trim_shut_in=any` and `fromgame.trim_point_stones=1` are the rules as they were.
+
+**The fourth rule was wider too**: a point of the wall's own kept every stone round it
+whether or not it joined anything. The cut of `2010-02-25-391` after move 111, made simpler
+(5e), showed it. The empty point G16 lies between the wall's F16 and G15, which F15 below
+holds together. G17 and H16 on its other two sides touched nothing and stayed for that
+point, and F17 and H15 stayed to hold those two: four stones for a point that joins nothing.
+Now such a point keeps the stones round it only when the needed ones beside it are not one
+chain already through the stone at the corner between them (two on opposite sides never
+are). Three of the 38 saved cuts lose stones by it: 391 (F17, G17, H16, and H15 once the
+cut is made simpler: 40 stones to 36), `2010-02-25-34` (P15, Q14) and the sample
+`2019-04-01-123` (H1, H2). The last is the one place where the cut now leaves out a stone
+the user's hand-made problem has: see Known gaps. `fromgame.trim_point=any` is the rule as
+it was.
 
 **Stones of the group's side that are no part of the problem** can be named
 (`fromgame.without=L16,L15,...`; on the page `POST /api/without?stones=...`, for the game
@@ -1056,8 +1071,8 @@ went, and the tree), the user took it: "Yes, use it". It is the problem's file n
 posted: the user posts problems themself.
 
 **Over the saved positions** the rule turns stones in 20 of 38, by where the stones stand
-and before any check: 1,520 stones to 1,412. The largest are `2010-02-25-240` (60 to 44),
-`2019-04-01-108` (43 to 32), `2010-02-25-379` (33 to 23) and `2010-02-25-391` (48 to 40).
+and before any check: 1,513 stones to 1,406. The largest are `2010-02-25-240` (60 to 44),
+`2019-04-01-108` (43 to 32), `2010-02-25-379` (33 to 23) and `2010-02-25-391` (45 to 36).
 Each of those is a proposal until its own check has read it, which happens when the
 position is next cut. Four have been read so far, 272 and three candidates that wait for a
 tree, and all four simpler cuts read the same and were kept:
@@ -1065,12 +1080,46 @@ tree, and all four simpler cuts read the same and were kept:
 | position | the problem | stones | turned | the whole look at the cut |
 |---|---|---|---|---|
 | `2010-02-25-272` after 181 | Black to live, T9 | 49 to 33 | L10 L9 M8 O7 P7 (and K10) | |
-| `2010-02-25-391` after 111 | White to kill, D14 | 48 to 40 | C11 D16 G14 (and H14) | 170 s |
+| `2010-02-25-391` after 111 | White to kill, D14 | 45 to 36 | C11 D16 G14 (and H14) | 170 s |
 | `2010-02-25-29` after 158 | Black to kill, H5 | 50 to 47 | H8 M4 | 256 s |
 | `2010-02-25-175` after 45 | White to kill, G17 | 35 to 32 | K17 L17 | 169 s |
 
 (The counts are after tidy and the wall's narrower rules: 272's cut was 52 stones under the
-rules as they were.) The trees made before 2026-12-10 are on the cuts as they were.
+rules as they were, 391's 49.) The trees made before 2026-12-10 are on the cuts as they were.
+
+**The tree of 391** was made that evening on the 36 stones: D14, Black's A15, and six third
+moves that kill (D13, A17, A13, A14, A16, C14), each read with the opponent winning every
+ko; nine wrong first moves with their answers, the hane A16 first among them (more players
+of the problem's rank try it than D14); 23 lines, 59 moves, rated 14k, in 16 minutes, and a
+second build came out the same. It is the problem's file, `output/2010-02-25-391_p111.sgf`.
+Three things came up on the way:
+
+- **The corner left empty at E8 draws moves.** The game has a living black stone there, so
+  the cut leaves the point empty (section 4), and D8 and E9 touch only at that corner. Of
+  the players of the problem's rank 9% would play E8 or F8 first, outside the problem, and
+  13% of Black's answers to D14 would be F9. With a white stone at E8, put in by hand
+  (`put=WE8`), the cut reads the same (D14 clean, nothing else works), the tree keeps its
+  shape (24 lines, 61 moves, 13k, 17 minutes), and no point outside is left among the moves
+  people try. Shown both, the user left the stone out: "It seems like these are almost
+  identical, right? I don't see the big deal about e8. I guess without e8 is slightly
+  cleaner." So the 36 stones are the problem, the variant's file is gone, and such a corner
+  stays empty. 22 of the 38 saved cuts have such a point; none is filled, by rule or by hand.
+- **A stone at A12 is not a wall stone here.** It was tried with E8, to shut the left edge
+  where KataGo's ko lines ran out. With it nothing Black plays after D14 needs an answer,
+  and the tree was one move long. On the game's own board Black's A15 and D13 do need an
+  answer (after D14 A15 a white move elsewhere fails there, as it does on the cut without
+  A12): the edge is the game's, and A13 is part of what Black can do. A12 was left out.
+  `cmd=game-try` with a line that ends on a move elsewhere is the way to find this out: it
+  reads the line on the cut and on the game's board.
+- **The cut is not the game at the top edge.** In the game Black can still reach along the
+  first line towards D18, which lives and is left out. So Black's A17 after D14 needs an
+  answer in the game and none on the cut, and White's A16 as a third move is clean on the
+  cut and only a ko in the game. The first move reads the same on both, which is what the
+  check holds a cut to.
+
+White's A18 as a third move is only a ko, and is in the tree as a wrong move whose line ends
+"only ko". The tree's check flagged A13 on that line (it does not fail at 4,000 visits);
+read with `cmd=levels` it is the same ko, so the line stands as it is.
 
 **Not done by rule: a tail that has liberties of its own.** The cut of `2010-02-25-232` had
 four stones of the group's running to the top edge, which the user took off by hand, giving
@@ -1881,6 +1930,7 @@ actually closes would turn those away before the two or three minutes each costs
 | `fromgame.trim_opening` | joined | Which stones round an opening the wall keeps: `joined`, those at its corner with a needed stone between; `none`; `line`, those next to it; `corner`, every stone within one point |
 | `fromgame.trim_shut_in` | needed | Which stones shut an empty region in with the inside: `needed`, the ones the wall needs; `any` |
 | `fromgame.trim_point_stones` | 2 | How many needed stones a point of the wall's own has to lie between for the others round it to stay |
+| `fromgame.trim_point` | joins | When a point of the wall's own keeps the stones round it: `joins`, when it is what joins the needed ones; `any`, whenever it lies between them |
 | `fromgame.simplify` | true | Stones of the group's that hold no liberty of their own become wall stones in a cut that checks as a problem, when it reads the same so (section 5e) |
 | `fromgame.simplify_chain` | 2 | The stones a chain keeps at least when stones of it are turned |
 | `fromgame.shut_in_points` | 6 | Most points of an empty region the wall shuts in with the inside ones, which then count as part of the problem |
@@ -2030,6 +2080,20 @@ answers vary from run to run, and a tree takes minutes. Leave it unset for real 
   three answers; the hand-made problem has a stone at B18 for that and no D18. A stone the
   wall could do without where it is thick is kept too (O11, Q12 and R12 at
   `2010-01-24-91`, H1 at `2019-04-01-123`, none of them in the hand-made problems).
+- **A corner left empty for a living stone of the defender's stays empty, by choice.** At
+  `2010-02-25-391` the point E8 drew 9% of the first moves of the problem's rank, and a white
+  stone put there by hand changed nothing in what the cut reads or in the tree's shape
+  (section 5e). The user saw no need for it ("I guess without e8 is slightly cleaner"). 22 of
+  the 38 saved cuts have such a point: it is not filled by rule, and a stone there is not
+  proposed for moves people might stray to. It is a different case from the opening at 169,
+  where the opponent's answers at the opening filled the tree's own lines.
+- **A corner guarded by a stone of the game's still gets a stone of the cut's.** At
+  `2019-04-01-123` the wall's J3 and K2 meet at a corner across a stone of the group. The
+  problem the user made by hand leaves J2 empty there and keeps the game's H2 beside it: a
+  stone played at J2 is in atari at once. The cut puts a stone at J2 (and one at K1), and
+  behind it H2 does nothing, so H2 is left out since 2026-12-10 (it stayed until then for
+  the empty point J1, with H1 beside it, which the hand-made problem does not have). A cut
+  that took such a guarded corner as closed would add nothing and keep H2.
 - **An opening of the wall beside an inside point is left open.** Where two stones of the
   wall leave an empty point outside next to an empty point inside (B11 beside C11 at
   `2010-02-25-169`, with the game's stones that stand behind it too far off to come along),

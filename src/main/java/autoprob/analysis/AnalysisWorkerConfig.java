@@ -62,6 +62,10 @@ public final class AnalysisWorkerConfig {
         }
     }
 
+    public int josekiVisits() {
+        return Integer.parseInt(resolved.getProperty("joseki.visits"));
+    }
+
     public Properties properties() {
         Properties copy = new Properties();
         copy.putAll(resolved);

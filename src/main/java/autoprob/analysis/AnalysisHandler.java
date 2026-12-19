@@ -33,9 +33,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** One dispatcher and lease lifecycle for all analysis work. Priority belongs to goproblems. */
 public class AnalysisHandler {
-    public static final int CLIENT_VERSION = 19;
+    public static final int CLIENT_VERSION = 20;
     private static final int INTERACTIVE_PRIORITY = 100;
-    private final Properties props = new Properties();
     private final Properties localProps = new Properties();
     private final Gson gson = new Gson();
     private final TaskQueueClient queue;
@@ -107,7 +106,6 @@ public class AnalysisHandler {
 
     public AnalysisHandler(Properties configured) {
         localProps.putAll(configured);
-        props.putAll(configured);
         queue = new TaskQueueClient(localProps);
         telemetry = new ResourceTelemetryCollector(localProps);
         mercure = new AnalysisMercureClient(localProps);
@@ -116,14 +114,17 @@ public class AnalysisHandler {
     /** Serialize configuration acknowledgements and runtime heartbeats for this process instance. */
     private void registerState() throws Exception {
         synchronized (registrationLock) {
-            long revision = settings == null ? 0 : settings.revision;
-            JsonObject state = queue.registerWorker(revision, activeModelName, configurationErrorRevision, configurationError, telemetry.latest());
-            lastRegistrationNanos = System.nanoTime();
-            appliedRevision = revision;
-            if (state.get("configurationRevision").getAsLong() != revision) {
-                configurationPending = true;
-                refreshConfiguration.set(true);
-            }
+            registerRevision(settings == null ? 0 : settings.revision);
+        }
+    }
+
+    private void registerRevision(long revision) throws Exception {
+        JsonObject state = queue.registerWorker(revision, activeModelName, configurationErrorRevision, configurationError, telemetry.latest());
+        lastRegistrationNanos = System.nanoTime();
+        appliedRevision = revision;
+        if (state.get("configurationRevision").getAsLong() != revision) {
+            configurationPending = true;
+            refreshConfiguration.set(true);
         }
     }
 
@@ -139,8 +140,12 @@ public class AnalysisHandler {
                 configurationPending = true;
             }
         }
-        if (pendingConfiguration == null || !active.isEmpty()) return;
+        if (pendingConfiguration == null) return;
         JsonObject response = pendingConfiguration;
+        JsonElement baseRevision = response.get("visitsOnlyFromRevision");
+        boolean visitsOnly = settings != null && baseRevision != null && !baseRevision.isJsonNull()
+            && baseRevision.getAsLong() == settings.revision;
+        if (!active.isEmpty() && !visitsOnly) return;
         AnalysisWorkerConfig candidate;
         try {
             candidate = new AnalysisWorkerConfig(localProps, response);
@@ -155,25 +160,28 @@ public class AnalysisHandler {
             return;
         }
         synchronized (registrationLock) {
-            if (settings == null || settings.revision != candidate.revision) {
+            boolean restart = !visitsOnly && (settings == null || settings.revision != candidate.revision);
+            if (restart) {
                 stopEngine();
+            }
+            configurationError = null;
+            configurationErrorRevision = null;
+            registerRevision(candidate.revision);
+            if (restart) {
                 if (workers != null) {
                     workers.shutdown();
                     if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new IllegalStateException("Previous analysis tasks have not stopped");
                 }
-                props.clear();
-                props.putAll(candidate.properties());
                 workers = Executors.newFixedThreadPool(candidate.concurrency);
-                settings = candidate;
-                types = candidate.types;
             }
-            configurationError = null;
-            configurationErrorRevision = null;
-            registerState();
+            // Publish one complete snapshot only after the server accepts this revision.
+            settings = candidate;
+            types = candidate.types;
         }
         pendingConfiguration = null;
         configurationPending = appliedRevision != candidate.revision || refreshConfiguration.get();
-        System.out.println("Applied Client configuration revision " + candidate.revision + "; types=" + types + "; models=" + candidate.models + "; GPU group=" + candidate.resourceGroup);
+        System.out.println("Applied Client configuration revision " + candidate.revision + "; types=" + types + "; models=" + candidate.models
+            + "; GPU group=" + candidate.resourceGroup + "; joseki.visits=" + candidate.josekiVisits());
     }
 
     public void run() throws Exception {
@@ -276,6 +284,7 @@ public class AnalysisHandler {
                     }
                 } catch (TaskQueueClient.ApiException error) {
                     if (error.authorizationFailure()) throw error;
+                    if (error.status == 409) refreshConfiguration.set(true);
                     System.err.println(error.getMessage());
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
@@ -398,7 +407,7 @@ public class AnalysisHandler {
             Throwable cause = error instanceof ExecutionException ? error.getCause() : error;
             if (cause instanceof YieldRequested && !leaseLost.get()) {
                 updateWithRetry(task, "yield", null);
-                System.out.println("Yielded " + task.type + " " + task.id + " to higher priority work");
+                System.out.println("Yielded " + task.type + " " + task.id);
             } else {
                 if (future != null) future.cancel(true);
                 if (cause instanceof TaskQueueClient.ApiException apiError && (apiError.status == 409 || apiError.status == 404)) leaseLost.set(true);
@@ -446,6 +455,7 @@ public class AnalysisHandler {
                 updateWithRetry(task, "progress", fields);
             }, () -> shouldYield(task, checkedVersion, lastPriorityCheck));
             case "josekiprecalculate" -> new JosekiPrecalculation(taskProps, resultSubmitter).analyze(task, brain,
+                () -> settings.josekiVisits(),
                 partial -> {
                     JsonObject fields = new JsonObject();
                     fields.add("result", partial);
@@ -462,7 +472,7 @@ public class AnalysisHandler {
         long version = queueVersion.get();
         long now = System.currentTimeMillis();
         long recoveryMs = mercure.isConnected() ? 30000 : Math.max(250,
-            Long.parseLong(props.getProperty("analysis.poll.interval.ms", "2000")));
+            Long.parseLong(localProps.getProperty("analysis.poll.interval.ms", "2000")));
         if (version == checkedVersion.get() && now - lastPriorityCheck.get() < recoveryMs) return false;
         JsonObject fields = new JsonObject();
         fields.add("types", gson.toJsonTree(availableTypes()));
@@ -543,8 +553,7 @@ public class AnalysisHandler {
     }
 
     private Properties taskProperties(AnalysisTask task) {
-        Properties taskProps = new Properties();
-        taskProps.putAll(props);
+        Properties taskProps = settings.properties();
         task.payload.getAsJsonObject("analysisParameters").entrySet().forEach(entry -> taskProps.setProperty(entry.getKey(), entry.getValue().getAsString()));
         return taskProps;
     }
@@ -552,6 +561,7 @@ public class AnalysisHandler {
     private void ensureEngine(AnalysisTask task) throws Exception {
         String model = task.payload.get("model").getAsString();
         if (!settings.models.contains(model)) throw new IllegalArgumentException("Task model is outside the worker whitelist");
+        Properties props = settings.properties();
         String requestedModel = KataModelResolver.resolve(props, model);
         if (brain != null && (!brain.isAlive() || !java.nio.file.Path.of(brain.modelPath).toAbsolutePath().normalize()
             .equals(java.nio.file.Path.of(requestedModel).toAbsolutePath().normalize()))) stopEngine();

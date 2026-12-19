@@ -62,6 +62,10 @@ public final class JosekiTaskAdapter {
         props.putAll(configured);
     }
 
+    void setVisits(int visits) {
+        props.setProperty("joseki.visits", Integer.toString(visits));
+    }
+
     enum AnalysisScope {
         LOCAL("local", true, false),
         LOCAL_WITH_MOVES("local_with_moves", true, true),

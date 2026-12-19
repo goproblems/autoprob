@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.Callable;
+import java.util.function.IntSupplier;
 
 /** A finite, resumable scan. Raw results never pass through the queue database. */
 final class JosekiPrecalculation {
@@ -21,8 +22,10 @@ final class JosekiPrecalculation {
         this.application = application;
     }
 
-    JsonObject analyze(AnalysisTask task, AnalysisKataBrain brain, Checkpoint checkpoint, YieldCheck shouldYield) throws Exception {
+    JsonObject analyze(AnalysisTask task, AnalysisKataBrain brain, IntSupplier currentVisits, Checkpoint checkpoint, YieldCheck shouldYield) throws Exception {
         JsonObject destination = task.payload.getAsJsonObject("nodeApi");
+        // Older queued batches used "visits" for the minimum.
+        int minVisits = task.payload.get(task.payload.has("minVisits") ? "minVisits" : "visits").getAsInt();
         JsonObject claim = new JsonObject();
         claim.addProperty("taskId", task.id);
         claim.addProperty("claimToken", task.claimToken);
@@ -45,6 +48,13 @@ final class JosekiPrecalculation {
                 return progress;
             }
             JsonObject node = response.getAsJsonObject("node");
+            // Use the same budget for every scope, pass query and result of this node.
+            int visits = currentVisits.getAsInt();
+            if (visits < minVisits) {
+                System.out.printf("Client visits %d below batch minimum %d; returning task %d to the queue.%n", visits, minVisits, task.id);
+                throw new AnalysisHandler.YieldRequested();
+            }
+            adapter.setVisits(visits);
             JsonObject delivery = claim.deepCopy();
             delivery.addProperty("nodeId", node.get("id").getAsInt());
             delivery.add("result", gson.toJsonTree(adapter.analyzeTask(node.getAsJsonObject("payload"), brain)));

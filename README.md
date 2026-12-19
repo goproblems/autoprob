@@ -62,7 +62,13 @@ The fourth detector is `clamp-cut` (GoProblems collection 445, Clamp Cut): cuts 
 
 A line that turns to anything else once the two points are settled is left out: there the clamp only starts something longer, usually a kill. When one of the two points is on the first line the solver connects along the edge rather than cuts (problem 46352, which the collection holds); the reason printed says "the edge point" for those.
 
-Test one problem:
+`double-hane-for-an-eye` finds the sacrifice in [Double Hane for an Eye](https://goproblems.com/collections/496). In [problem 61840](https://goproblems.com/problems/61840), Black plays E5. White puts that stone in atari at D5. Black bends around the same white stone again at D4, leaving E5 to be taken at F5. Black can now play E3 to make an eye at D3.
+
+The detector looks for the sequence in either colour and in any orientation, even after earlier exchanges. It requires at least one such line under each correct first move. It replays the capture and checks that the result is a new one-point eye away from the edge, with three friendly diagonals. The eye point can start empty or hold a stone that gets captured. If a correct line ends at the second hane or the capture, the detector finishes the sequence locally and labels the inferred moves in the output.
+
+To check a single problem, give its ID and the detector name.
+
+`java -cp "autoprob.jar;gson.jar" autoprob.GoTool config.properties cmd=detectcollection collection=double-hane-for-an-eye id=61840`
 
 `java -cp "autoprob.jar;gson.jar" autoprob.GoTool config.properties cmd=detectcollection collection=center-tubes id=59154`
 
@@ -74,9 +80,18 @@ Check only the problems of an existing GoProblems collection, by its ID on the s
 
 `java -cp "autoprob.jar;gson.jar" autoprob.GoTool config.properties cmd=detectcollection collection=stone-for-liberty incollection=18`
 
-Omit `id`, `startid`, `count`, and `incollection` to paginate the complete live-problem list and check every problem. Matching IDs, links, and ASCII starting positions are printed to standard output. API requests are spaced 500 ms apart by default; override this with `detectcollection.delay.ms` when appropriate. Pass `detectcollection.cache=<folder>` to keep each fetched problem in that folder and read it from there the next time, so that running a detector again, or another detector, does not ask the site for the same problems; delete the folder to fetch them fresh.
+Omit `id`, `startid`, `count`, and `incollection` to scan all live problems, including unrated ones. The scanner reads pages of SGFs from `api/v2/problems/full` and prints matching IDs, links, reasons and ASCII starting positions. API requests are spaced 500 ms apart by default. Set `detectcollection.delay.ms` to change that interval.
 
-Add `suggest=true` to offer the matches to GoProblems as suggestions for the detector's collection there: 246 for `center-tubes`, 485 for `stone-for-liberty`, 486 for `another-stone-for-liberty`, 445 for `clamp-cut`, or the one `suggest.collection=<id>` names. That alone is a dry run, which prints what would be suggested. `suggest.post=true` sends the suggestions, as the user whose `apikey` the properties file gives, for the problem's author or an editor of the site to approve or reject. A problem the collection holds already is left alone, and so is one that was suggested for it before, whatever was decided then. `suggest.limit=<n>` stops after n suggestions:
+Use `detectcollection.cache=<folder>` to save each problem as `<id>.json`. A full live scan refreshes the files it encounters. Single-problem, range and collection scans reuse existing files. To scan just the files in a folder, add `detectcollection.cacheOnly=true` with no ID, range or collection filter. This skips all problem downloads. With `suggest=true`, the scanner still checks membership and prior suggestions on the live site.
+
+For example, run a live scan and then repeat it locally with
+
+```
+java -cp "autoprob.jar;gson.jar" autoprob.GoTool config.properties cmd=detectcollection collection=double-hane-for-an-eye detectcollection.cache=problems
+java -cp "autoprob.jar;gson.jar" autoprob.GoTool config.properties cmd=detectcollection collection=double-hane-for-an-eye detectcollection.cache=problems detectcollection.cacheOnly=true
+```
+
+Add `suggest=true` to preview suggestions for the detector's GoProblems collection. The defaults are 246 for `center-tubes`, 485 for `stone-for-liberty`, 486 for `another-stone-for-liberty`, 445 for `clamp-cut` and 496 for `double-hane-for-an-eye`. Override the default with `suggest.collection=<id>`. Only `suggest.post=true` sends the suggestions, as the user whose `apikey` the properties file gives, for the problem's author or an editor of the site to approve or reject. The scanner skips any problem already in the collection or previously suggested for it, regardless of the decision. Use `suggest.limit=<n>` to limit the number of suggestions.
 
 `java -cp "autoprob.jar;gson.jar" autoprob.GoTool redo_local.properties cmd=detectcollection collection=stone-for-liberty incollection=18 suggest=true suggest.post=true suggest.limit=1`
 

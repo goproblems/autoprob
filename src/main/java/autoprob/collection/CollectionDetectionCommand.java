@@ -10,7 +10,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.reflect.TypeToken;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -36,7 +35,8 @@ public final class CollectionDetectionCommand {
             new CenterTubesDetector(),
             SacrificeForLibertyDetector.loneStone(),
             SacrificeForLibertyDetector.addedStone(),
-            new ClampCutDetector());
+            new ClampCutDetector(),
+            new DoubleHaneForAnEyeDetector());
     /** A suggestion's comment is cut to this length. */
     private static final int MAX_COMMENT = 480;
 
@@ -63,8 +63,16 @@ public final class CollectionDetectionCommand {
         String siteCollectionValue = props.getProperty("incollection");
 
         boolean range = startValue != null || countValue != null;
-        if ((idValue != null ? 1 : 0) + (range ? 1 : 0) + (siteCollectionValue != null ? 1 : 0) > 1) {
-            throw new IllegalArgumentException("Use only one of id, startid with count, or incollection");
+        if ((idValue != null ? 1 : 0) + (range ? 1 : 0) + (siteCollectionValue != null ? 1 : 0)
+                + (api.cacheOnly ? 1 : 0) > 1) {
+            throw new IllegalArgumentException("Use only one of id, startid with count, incollection, or detectcollection.cacheOnly");
+        }
+
+        if (api.cacheOnly) {
+            List<Integer> ids = api.cachedIds();
+            System.out.println("Checking " + ids.size() + " cached problems for " + detector.name());
+            scanIds(ids);
+            return;
         }
 
         if (idValue != null) {
@@ -98,16 +106,34 @@ public final class CollectionDetectionCommand {
                 + " for collection " + detector.name());
         ScanCounts counts = new ScanCounts();
         for (int id = startId; id < startId + count; id++) {
-            inspect(id, false, counts);
+            inspect(id, null, counts);
         }
         printSummary(counts);
     }
 
     private void scanAllLiveProblems() throws Exception {
-        System.out.println("Loading live problem IDs from GoProblems...");
-        List<Integer> ids = api.fetchLiveProblemIds();
-        System.out.println("Loaded " + ids.size() + " live problem IDs; checking starting positions...");
-        scanIds(ids);
+        System.out.println("Scanning live problems for " + detector.name());
+        ScanCounts counts = new ScanCounts();
+        Set<Integer> seen = new LinkedHashSet<>();
+        int offset = 0;
+        while (true) {
+            JsonArray page = api.livePage(offset);
+            if (page.isEmpty()) break;
+            int previous = seen.size();
+            for (JsonElement entry : page) {
+                JsonObject problem = entry.getAsJsonObject();
+                int id = problem.get("id").getAsInt();
+                if (seen.add(id)) inspect(id, problem, counts);
+            }
+            if (seen.size() == previous) {
+                throw new IllegalStateException("Problem-list pagination returned a duplicate page at offset " + offset);
+            }
+            offset += page.size();
+            if (offset % 100 == 0) {
+                System.out.println("Checked " + seen.size() + " problems; matches=" + counts.matches);
+            }
+        }
+        printSummary(counts);
     }
 
     private void scanSiteCollection(int siteCollectionId) throws Exception {
@@ -121,7 +147,7 @@ public final class CollectionDetectionCommand {
     private void scanIds(List<Integer> ids) {
         ScanCounts counts = new ScanCounts();
         for (int i = 0; i < ids.size(); i++) {
-            inspect(ids.get(i), false, counts);
+            inspect(ids.get(i), null, counts);
             if ((i + 1) % 100 == 0) {
                 System.out.println("Checked " + (i + 1) + "/" + ids.size()
                         + " problems; matches=" + counts.matches);
@@ -131,7 +157,7 @@ public final class CollectionDetectionCommand {
     }
 
     private void testOne(int id, boolean showNonMatchBoard) throws Exception {
-        Problem problem = api.fetchProblem(id);
+        Problem problem = api.fetchProblem(id, null);
         if (problem == null) {
             System.out.println("Problem " + id + " was not found");
             return;
@@ -153,9 +179,9 @@ public final class CollectionDetectionCommand {
         }
     }
 
-    private void inspect(int id, boolean showNonMatchBoard, ScanCounts counts) {
+    private void inspect(int id, JsonObject listed, ScanCounts counts) {
         try {
-            Problem problem = api.fetchProblem(id);
+            Problem problem = api.fetchProblem(id, listed);
             if (problem == null) {
                 counts.missing++;
                 return;
@@ -174,9 +200,6 @@ public final class CollectionDetectionCommand {
                 if (suggester != null) {
                     suggester.offer(id, result.reason());
                 }
-            } else if (showNonMatchBoard) {
-                System.out.println("Problem " + id + " does not match: " + result.reason());
-                System.out.println(renderBoard(startingPosition.board));
             }
         } catch (SuggestionFailed failure) {
             // not a problem that could not be checked: the site refused, and the run stops there
@@ -366,6 +389,7 @@ public final class CollectionDetectionCommand {
         private final long delayMillis;
         /** Where fetched problems are kept between runs, or null to ask the site every time. */
         private final Path cacheDir;
+        private final boolean cacheOnly;
         private long lastRequestAt;
 
         private GoProblemsApi(Properties props) {
@@ -376,11 +400,32 @@ public final class CollectionDetectionCommand {
             }
             String cache = props.getProperty("detectcollection.cache");
             this.cacheDir = cache == null || cache.isBlank() ? null : Path.of(cache);
+            this.cacheOnly = Boolean.parseBoolean(props.getProperty("detectcollection.cacheOnly", "false"));
         }
 
-        private Problem fetchProblem(int id) throws Exception {
+        private List<Integer> cachedIds() throws Exception {
+            if (cacheDir == null || !Files.isDirectory(cacheDir)) {
+                throw new IllegalArgumentException("detectcollection.cacheOnly needs an existing detectcollection.cache folder");
+            }
+            try (var files = Files.list(cacheDir)) {
+                return files.filter(Files::isRegularFile).map(path -> path.getFileName().toString())
+                        .filter(name -> name.matches("[1-9][0-9]*\\.json"))
+                        .map(name -> Integer.valueOf(name.substring(0, name.indexOf('.'))))
+                        .sorted().toList();
+            }
+        }
+
+        private Problem fetchProblem(int id, JsonObject listed) throws Exception {
             Path cached = cacheDir == null ? null : cacheDir.resolve(id + ".json");
-            if (cached != null && Files.isRegularFile(cached)) {
+            if (listed != null && listed.has("sgf")) {
+                Problem problem = gson.fromJson(listed, Problem.class);
+                if (cached != null) {
+                    Files.createDirectories(cacheDir);
+                    Files.writeString(cached, listed.toString(), StandardCharsets.UTF_8);
+                }
+                return problem;
+            }
+            if (cached != null && (cacheOnly || Files.isRegularFile(cached))) {
                 return gson.fromJson(Files.readString(cached, StandardCharsets.UTF_8), Problem.class);
             }
 
@@ -432,37 +477,15 @@ public final class CollectionDetectionCommand {
             return new ArrayList<>(ids);
         }
 
-        private List<Integer> fetchLiveProblemIds() throws Exception {
-            String endpoint = props.getProperty("api.problem.list", "api/v2/problems");
-            int offset = 0;
-            Set<Integer> ids = new LinkedHashSet<>();
-
-            while (true) {
-                String separator = endpoint.contains("?") ? "&" : "?";
-                String pageEndpoint = endpoint + separator + "offset=" + offset
-                        + "&result_number=" + LIST_PAGE_SIZE
-                        + "&sort_by=id&sort_direction=desc";
-                ApiResult result = get(pageEndpoint);
-                requireSuccess(result, pageEndpoint);
-                List<ProblemSummary> page = gson.fromJson(result.body,
-                        new TypeToken<List<ProblemSummary>>() { }.getType());
-                if (page == null || page.isEmpty()) {
-                    break;
-                }
-                int previousSize = ids.size();
-                for (ProblemSummary summary : page) {
-                    ids.add(summary.id);
-                }
-                if (ids.size() == previousSize) {
-                    throw new RuntimeException("Problem-list pagination returned a duplicate page at offset "
-                            + offset);
-                }
-                offset += page.size();
-                if (page.size() < LIST_PAGE_SIZE) {
-                    break;
-                }
-            }
-            return new ArrayList<>(ids);
+        // The full list supplies the SGFs in one request per page. The v2 API ignores
+        // result_number and sort_by, and excludes unrated problems unless asked.
+        private JsonArray livePage(int offset) throws Exception {
+            String endpoint = props.getProperty("api.problem.list", "api/v2/problems/full");
+            String page = endpoint + (endpoint.contains("?") ? "&" : "?") + "offset=" + offset
+                    + "&limit=" + LIST_PAGE_SIZE + "&sortBy=p.id&sortDirection=asc&includeNotRated=1";
+            ApiResult result = get(page);
+            requireSuccess(result, page);
+            return JsonParser.parseString(result.body).getAsJsonArray();
         }
 
         private boolean hasKey() {

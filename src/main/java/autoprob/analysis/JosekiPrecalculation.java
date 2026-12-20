@@ -38,10 +38,16 @@ final class JosekiPrecalculation {
         logProgress(task, progress, started, previousMs, initialProcessed, processed > 0 ? "resumed" : "started");
         // Keep one adapter to reuse expensive executable/config fingerprints.
         JosekiTaskAdapter adapter = new JosekiTaskAdapter(props);
+        JsonObject pendingSkip = null;
         while (true) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Precalculation interrupted");
             if (retry(shouldYield::shouldYield, null)) throw new AnalysisHandler.YieldRequested();
-            JsonObject response = retry(() -> application.request(destination, "/next", claim), shouldYield);
+            // A skip returns the next node without recording a successful analysis in the queue.
+            JsonObject skip = pendingSkip;
+            JsonObject response = retry(() -> skip == null
+                ? application.request(destination, "/next", claim)
+                : application.request(destination, "/skip", skip), shouldYield);
+            pendingSkip = null;
             if (response.get("node").isJsonNull()) {
                 progress.addProperty("elapsedMs", previousMs + System.currentTimeMillis() - started);
                 logProgress(task, progress, started, previousMs, initialProcessed, "scan complete");
@@ -55,15 +61,26 @@ final class JosekiPrecalculation {
                 throw new AnalysisHandler.YieldRequested();
             }
             adapter.setVisits(visits);
+            int nodeId = node.get("id").getAsInt();
+            String path = node.get("path").getAsString();
             JsonObject delivery = claim.deepCopy();
-            delivery.addProperty("nodeId", node.get("id").getAsInt());
-            delivery.add("result", gson.toJsonTree(adapter.analyzeTask(node.getAsJsonObject("payload"), brain)));
+            delivery.addProperty("nodeId", nodeId);
+            try {
+                delivery.add("result", gson.toJsonTree(adapter.analyzeTask(node.getAsJsonObject("payload"), brain)));
+            } catch (JosekiTaskAdapter.IllegalMoveException illegal) {
+                System.err.printf("Joseki precalculation task %d skipping node %d path=%s: %s%n",
+                    task.id, nodeId, path, illegal.reason);
+                pendingSkip = delivery;
+                pendingSkip.addProperty("path", path);
+                pendingSkip.addProperty("reason", illegal.reason);
+                continue;
+            }
             retry(() -> application.request(destination, "/submit", delivery), shouldYield);
             // Advance only after business storage acknowledges the entire node.
             // If the acknowledgement is lost, the next scan skips saved components.
             progress.addProperty("afterDepth", node.get("pathDepth").getAsInt());
-            progress.addProperty("afterNodeId", node.get("id").getAsInt());
-            progress.addProperty("lastCompletedPath", node.get("path").getAsString());
+            progress.addProperty("afterNodeId", nodeId);
+            progress.addProperty("lastCompletedPath", path);
             progress.addProperty("processedNodes", ++processed);
             progress.addProperty("elapsedMs", previousMs + System.currentTimeMillis() - started);
             retry(() -> { checkpoint.save(progress); return null; }, shouldYield);

@@ -62,6 +62,20 @@ public final class JosekiTaskAdapter {
         props.putAll(configured);
     }
 
+    static final class IllegalMoveException extends RuntimeException {
+        final String reason;
+
+        IllegalMoveException(String message, String reason) {
+            super(message);
+            this.reason = reason;
+        }
+    }
+
+    private static RuntimeException queryError(String query, String error) {
+        String message = "KataGo error for " + query + ": " + error;
+        return error.startsWith("Illegal move ") ? new IllegalMoveException(message, error) : new RuntimeException(message);
+    }
+
     void setVisits(int visits) {
         props.setProperty("joseki.visits", Integer.toString(visits));
     }
@@ -125,7 +139,7 @@ public final class JosekiTaskAdapter {
             || payload.has("includeHumanPolicy") && payload.get("includeHumanPolicy").getAsBoolean();
         List<String> profiles = payload.has("humanPolicyProfiles") ? strings(payload, "humanPolicyProfiles")
             : includeHumanPolicy ? humanSLProfiles() : List.of();
-        result.humanPolicyDistributions = analyzeHumanPolicies(entry, brain, profiles);
+        result.humanPolicyDistributions = analyzeHumanPolicies(entry, brain, profiles, partialFill);
         if (partialFill && result.humanPolicyDistributions.size() != profiles.size()) {
             throw new IllegalStateException("Could not calculate every missing Human Policy profile");
         }
@@ -298,7 +312,7 @@ public final class JosekiTaskAdapter {
             throw new RuntimeException("No KataGo result for query " + query.id);
         }
         if (result.isError()) {
-            throw new RuntimeException("KataGo error for query " + query.id + ": " + result.error);
+            throw queryError("query " + query.id, result.error);
         }
         if (result.rootInfo == null) {
             throw new RuntimeException("KataGo result has no rootInfo for query " + query.id);
@@ -417,7 +431,8 @@ public final class JosekiTaskAdapter {
     private List<JosekiHumanPolicyDistributionData> analyzeHumanPolicies(
         JosekiNodeEntry entry,
         KataBrain brain,
-        List<String> profiles
+        List<String> profiles,
+        boolean required
     ) {
         List<JosekiHumanPolicyDistributionData> distributions = new ArrayList<>();
         if (!humanModelConfigured()) {
@@ -465,6 +480,7 @@ public final class JosekiTaskAdapter {
                 distribution.maxMoveDistance = maxMoveDistance;
                 distributions.add(distribution);
             } catch (Exception ex) {
+                if (required && ex instanceof IllegalMoveException illegal) throw illegal;
                 System.out.println(YELLOW + "Failed to query human policy profile=" + profile
                     + " for joseki node " + entry.id
                     + " path=" + formatPath(path)
@@ -503,7 +519,7 @@ public final class JosekiTaskAdapter {
             throw new RuntimeException("No KataGo result for human policy query " + query.id);
         }
         if (result.isError()) {
-            throw new RuntimeException("KataGo error for human policy query " + query.id + ": " + result.error);
+            throw queryError("human policy query " + query.id, result.error);
         }
         if (result.rootInfo == null) {
             throw new RuntimeException("KataGo human policy result has no rootInfo for query " + query.id);

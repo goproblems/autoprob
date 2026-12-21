@@ -74,8 +74,6 @@ public class GoTool {
             runRecalculateNodesCommand(props);
         } else if (command.equals("josekinodecomplete")) {
             runJosekiNodeCompleteCommand(props);
-        } else if (command.equals("josekiprecalculate")) {
-            new autoprob.analysis.JosekiPrecalculateCommand(props).run();
         } else if (command.equals("redo")) {
             runRedoCommand(props);
         } else if (command.equals("cases")) {

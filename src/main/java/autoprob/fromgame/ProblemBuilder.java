@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import com.google.gson.JsonObject;
+
 import autoprob.KataBrain;
 import autoprob.go.Intersection;
 import autoprob.go.Node;
@@ -1260,7 +1262,7 @@ public class ProblemBuilder {
 
     // the problem's stones as an sgf with no tree, and where it came from
     static String bare(GameRecord game, int turn, Extraction e) {
-        return "(" + root(game, turn, e).outputSGF(true) + ")";
+        return problemSgf(root(game, turn, e));
     }
 
     private static Node root(GameRecord game, int turn, Extraction e) {
@@ -1298,6 +1300,24 @@ public class ProblemBuilder {
                 b.notes.add("no difficulty was estimated: " + (ex.getMessage() == null ? ex : ex.getMessage()));
             }
         }
+        return problemSgf(root);
+    }
+
+    // Add Problem reads GPVALS from the root on file import. A cut without a tree has
+    // the same defaults as the finished problem, except for the estimated rank.
+    static String problemSgf(Node root) {
+        JsonObject defaults = new JsonObject();
+        String black = root.getXtra("PB"), white = root.getXtra("PW");
+        if (black != null && white != null) {
+            String source = black + " vs " + white;
+            if (source.codePointCount(0, source.length()) <= 128) defaults.addProperty("source", source);
+        }
+        String rank = root.getXtra("DIFF");
+        if (rank != null) defaults.addProperty("difficulty", rank);
+        defaults.addProperty("genre", "life and death");
+        defaults.addProperty("collections", "Amateur Game,Auto Generated");
+        // The SGF writer emits property values verbatim. Escape the JSON as one SGF value.
+        root.setXtraTag("GPVALS", defaults.toString().replace("\\", "\\\\").replace("]", "\\]"));
         return "(" + root.outputSGF(true) + ")";
     }
 

@@ -1609,9 +1609,20 @@ they play on the whole board is in the problem at all. Where that share is tiny 
 little to say and the number is rough; the page draws those bars pale. This is asked on the
 game's board, like the wrong moves.
 
-**In the sgf, one level: `DIFF[9k]`.** The old tool wrote this tag for its "local choice"
-problems and never for life and death. Here it is the level the problem is likely to have
-on the site, in the site's own ranks, for whoever posts it to give it.
+**In the SGF.** The tree keeps its estimated rank in `DIFF`. Dropping the file onto
+**Add Problem** on GoProblems also fills in the editable form fields from a single
+`GPVALS` property on the root. For example, the tree from the game between michi2009
+and turc has these properties.
+
+```sgf
+DIFF[3k]GPVALS[{"source":"michi2009 vs turc","difficulty":"3k","genre":"life and death","collections":"Amateur Game,Auto Generated"}]
+```
+
+The source uses Black's name (`PB`) followed by White's (`PW`). If either is missing
+or the source exceeds the form's 128-character limit, the source is omitted. The genre
+and collections default to those of [problem 63023](https://goproblems.com/problems/63023).
+A bare cut or a tree with no estimate omits `difficulty`. The form uses the estimate at
+import time. The site's rating can change as people solve the problem.
 
 The site rates a problem like a player (an elo, 28 points to a rank), from who solves it and
 who fails: its level is the level of the players who solve it half the time. Nobody has
@@ -1841,6 +1852,38 @@ nothing at stake once both sides are kept to the fight, 3 not plain (a ko or a s
 net or a ladder, which the frame then shuts in from every side: seven of them read again
 with the frame's komi well inside its range came out the same. A test for a wall that
 actually closes would turn those away before the two or three minutes each costs.
+
+## Sending finished trees for moderator review (`game-draft`)
+
+Preview one finished tree or a directory of selected trees. Quote a path containing
+spaces or a candidate number. On Windows, use forward slashes in command-line paths.
+
+```bash
+bash gotool.sh cmd=game-draft 'path=trees/#126-KGS-2013-0100_p83-enclosed.sgf'
+bash gotool.sh cmd=game-draft path=ready-for-review/
+```
+
+The preview runs offline. It reads each `.sgf` in the directory, in filename order,
+without entering subdirectories. The whole batch is checked before sending. Each
+file needs a solution marked `RIGHT` and a game and move in `SO`. An accompanying
+`.json` report with `complete=false` stops the batch. Pick just one version of each
+position. The source ID comes from the game and move, so renaming a file is safe.
+
+To send the previewed files, repeat the command with **`submit=true` on the command
+line**. Keep `baseurl` (including its trailing slash), `api.problem.drafts=api/v2/problem-drafts`
+and an editor's `apikey` in the untracked local properties file. Neither `game-search`
+nor `game-solve` sends these drafts. The older `output.post2drafts` switch belongs
+to the Local Choice detector.
+
+The site puts each tree in the editor queue. A successful request writes
+`<filename>.sgf.draft.json` next to the tree with its draft ID, status and review URL.
+A retry of the same original returns the existing draft and preserves the moderator's
+edits. A changed tree under the same ID or a match with an existing live problem's
+solution signature stops the upload for review. Earlier successful requests still stand.
+
+The moderator can edit the board, tree, source, collections, genre and suggested
+difficulty, or save the draft as pending. Approval publishes the problem under the
+approving moderator's account. The original import stays with the draft.
 
 ## Settings
 

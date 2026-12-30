@@ -129,6 +129,17 @@ public class GameFrame {
         return iso;
     }
 
+    // For comparing two cuts that differ only by stones behind the wall.
+    // Changing the outermost row can move the isolator's artificial stones.
+    // Reuse only the fill, never the deleted stones or the old ownership.
+    static IsolatedProblem sameSurroundings(Properties props, KataBrain brain, Extraction e,
+                                            IsolatedProblem reference) throws Exception {
+        IsolatedProblem iso = new IsolatedProblem();
+        iso.problem = board(e, reference.filledStones, iso);
+        settle(props, brain, iso, "with the original surroundings");
+        return iso;
+    }
+
     public static IsolatedProblem inGame(Properties props, KataBrain brain, Extraction e) throws Exception {
         IsolatedProblem iso = new IsolatedProblem();
         iso.problem = board(e, e.board, iso);

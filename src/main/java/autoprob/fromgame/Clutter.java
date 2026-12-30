@@ -76,12 +76,19 @@ public class Clutter {
         public boolean dead;
         // what makes it part of the fight: empty when it lies apart from the group
         public final List<String> ties = new ArrayList<>();
+        private final Set<Point> shared = new LinkedHashSet<>();
         // numbers for a closer look: its liberties and the chains beside it, each with the
         // least and the most black has of it over the looks
         public final List<String> detail = new ArrayList<>();
 
         public boolean clutter() {
             return dead && ties.isEmpty();
+        }
+
+        // A single shared liberty stops tidy from just deleting the stones.
+        // Simplify can instead try closing the wall on the far side of it.
+        public Point sharedLiberty() {
+            return dead && shared.size() == 1 && ties.size() == 1 ? shared.iterator().next() : null;
         }
 
         public String describe() {
@@ -201,8 +208,7 @@ public class Clutter {
                 for (int[] d : SIDES) {
                     int nx = q.x + d[0], ny = q.y + d[1];
                     if (nx < 0 || ny < 0 || nx >= 19 || ny >= 19 || !stake[nx][ny]) continue;
-                    String tie = "it shares the liberty " + Engine.gtp(q) + " with " + Engine.gtp(new Point(nx, ny)) + ", which is at stake";
-                    if (c.ties.stream().noneMatch(t -> t.startsWith("it shares the liberty " + Engine.gtp(q) + " "))) c.ties.add(tie);
+                    if (c.shared.add(q)) c.ties.add("it shares the liberty " + Engine.gtp(q) + " with " + Engine.gtp(new Point(nx, ny)) + ", which is at stake");
                 }
                 // a first move that works is played against it
                 if (answers != null && answers.contains(Engine.gtp(q))) c.ties.add("the answer " + Engine.gtp(q) + " is played against it");

@@ -2,6 +2,7 @@ package autoprob.fromgame;
 
 import java.awt.Point;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,6 +53,8 @@ public class CutCheck {
         // answer is the cut's, and moves that also work in the game do not on its own.
         // different: another answer, other stones at stake, or an answer the game lacks
         public String verdict;
+        // The first-move comparison by itself, before checking ownership.
+        private String moveVerdict;
         public boolean same;
         public boolean plain; // no ko or seki seen
         // first moves that fail and still get most of the group: each with how much. a
@@ -412,37 +415,11 @@ public class CutCheck {
     // when more first moves than this have turned out to work. 0: the whole check, as the
     // page shows it
     //
-    // the cut leaves out stones that only stand behind the wall (EnclosedCut.trim), by their
-    // place alone. whether the problem reads the same without them is found here: when the cut
-    // does not read as the game does, it is checked again with those stones back, and they
-    // stay when it reads better with them (the stone two lines off that is all that keeps a
-    // second answer from working is not unnecessary, however it looks)
+    // A second layer of the outside wall is never a repair for a failed
+    // reading. Judge the board the solver will actually see.
     public Result check(Extraction e, int most) throws Exception {
-        Result out = checked(e, most);
-        // the group's own stones that are not at stake, and what the looks make of each
-        out.clumps = new Clutter(props).clumps(e, out.looks, out.working);
-        return out;
-    }
-
-    private Result checked(Extraction e, int most) throws Exception {
         Result out = once(e, most);
-        if (out.same || e.trimmed.isEmpty()) return out;
-        List<Point> back = new ArrayList<>(e.trimmed);
-        for (Point p : back) e.shown[p.x][p.y] = true;
-        e.trimmed.clear();
-        Result with = once(e, most);
-        with.seconds += out.seconds;
-        if (rank(with) > rank(out)) {
-            String note = "the stones behind the wall are kept after all (" + EnclosedCut.names(back) + "): without them the cut reads differently";
-            e.notes.removeIf(n -> n.contains("behind the wall and"));
-            e.notes.add(note);
-            with.notes.add(note);
-            return with;
-        }
-        // no better with them: they stay out
-        for (Point p : back) e.shown[p.x][p.y] = false;
-        e.trimmed.addAll(back);
-        out.seconds = with.seconds;
+        out.clumps = new Clutter(props).clumps(e, out.looks, out.working);
         return out;
     }
 
@@ -489,7 +466,7 @@ public class CutCheck {
             if (smaller.empty() || !smaller.enclosed || smaller.open) why = "without them the group is not enclosed";
             else if (smaller.stones() >= e.stones()) why = "the problem gets no smaller without them";
             else {
-                second = checked(smaller, most);
+                second = once(smaller, most);
                 second.clumps = new Clutter(props).clumps(smaller, second.looks, second.working);
                 seconds = second.seconds;
                 why = differs(kept, second);
@@ -536,11 +513,39 @@ public class CutCheck {
     // for check. returns the check of the cut that is kept. a cut that is no problem as it is,
     // or was changed by hand, is left alone.
     //
-    // costs a second check for a cut that has such stones, a minute or two
+    // New positions already have the wall trimmed. For a saved position
+    // from an older scan, deal with its extra layer before editing the fight.
     public Result simpler(Extraction e, Result first, int most) throws Exception {
         if (!Simplify.on(props) || first == null || e.from == null) return first;
         if (rank(first) == 0 || first.working.isEmpty()) return first;
-        Extraction smaller = new Simplify(props).propose(e);
+        Simplify simplify = new Simplify(props);
+        boolean allowOutside = first.plain && first.partial.isEmpty() && !e.byHand() && e.enclosed && !e.open
+                && Boolean.parseBoolean(props.getProperty("fromgame.simplify_outside", "true"));
+        if (allowOutside) {
+            Extraction thin = simplify.thinWall(e);
+            if (thin != null) {
+                return tryOutside(e, first, thin, "trim " + EnclosedCut.names(thin.trimmed), true);
+            }
+        }
+        if (allowOutside && first.clumps != null) {
+            // Only spend an extra reading on the largest saving.
+            Extraction best = null;
+            Point shared = null;
+            for (Clutter.Clump clump : first.clumps) {
+                Extraction proposal = simplify.close(e, clump);
+                if (proposal == null || (best != null && proposal.stones() >= best.stones())) continue;
+                best = proposal;
+                shared = clump.sharedLiberty();
+            }
+            if (best != null) {
+                Result closed = tryOutside(e, first, best, "close the wall beyond " + Engine.gtp(shared), false);
+                if (closed != first) return closed;
+            }
+        }
+        return turnTails(e, first, simplify.propose(e), most);
+    }
+
+    private Result turnTails(Extraction e, Result first, Extraction smaller, int most) throws Exception {
         if (smaller == null) return first;
         String their = Intersection.color2name(GameRecord.other(e.attacker()), true).toLowerCase();
         String wall = Intersection.color2name(e.attacker(), true).toLowerCase();
@@ -576,6 +581,50 @@ public class CutCheck {
         first.notes.add(note);
         first.seconds += second.seconds;
         return first;
+    }
+
+    // Keep the original until the proposed board has passed both comparisons.
+    private Result tryOutside(Extraction e, Result first, Extraction smaller, String change, boolean wallOnly) throws Exception {
+        if (Boolean.parseBoolean(props.getProperty("simpler", "false"))) {
+            System.out.println("trying to " + change + ", " + smaller.stones() + " stones:");
+            System.out.println(smaller.alone());
+        }
+        Result second = once(smaller, wallOnly ? 0 : first.working.size());
+        String why = differs(first, second);
+        // On a pure exterior trim the original and new cuts can get completely
+        // different artificial surroundings. If only the stakes disagree, hold
+        // the surrounding stones constant and recompute the whole reading.
+        // Both frames must still agree on the first moves and replies.
+        if (wallOnly && !second.stakesOwn.isEmpty() && !new HashSet<>(second.stakesOwn).equals(new HashSet<>(e.stakes))
+                && first.moveVerdict.equals(second.moveVerdict)
+                && second.plain && second.partial.isEmpty()
+                && new HashSet<>(second.working).equals(new HashSet<>(first.working))
+                && answered(e, first, smaller, second) == null) {
+            Result fixed = once(smaller, first.working.size(), first.own);
+            fixed.seconds += second.seconds;
+            fixed.notes.add("the automatic frame changed the stones at stake to " + EnclosedCut.names(second.stakesOwn)
+                    + ". Rechecked the thinner wall in the original surroundings");
+            second = fixed;
+            why = differs(first, second);
+        }
+        if (why == null) why = answered(e, first, smaller, second);
+        if (why != null) {
+            String reason = why;
+            for (String note : second.notes) if (note.startsWith("the stones at stake differ")) reason = note;
+            first.notes.add("did not " + change + ": " + reason);
+            first.seconds += second.seconds;
+            return first;
+        }
+        String note = "can " + change + ", keeping the same stones at stake and answers ("
+                + e.stones() + " stones before, " + smaller.stones() + " now)";
+        second.clumps = new Clutter(props).clumps(smaller, second.looks, second.working);
+        smaller.notes.add(note);
+        synchronized (e) {
+            e.take(smaller);
+        }
+        second.notes.add(note);
+        second.seconds += first.seconds;
+        return second;
     }
 
     // one move deeper than the first moves: after each first move that works, every point
@@ -618,12 +667,16 @@ public class CutCheck {
     }
 
     private Result once(Extraction e, int most) throws Exception {
+        return once(e, most, null);
+    }
+
+    private Result once(Extraction e, int most, IsolatedProblem reference) throws Exception {
         long started = System.currentTimeMillis();
         Result out = new Result();
         LocalRead r = e.local;
         if (r == null) throw new IllegalStateException("the cut was not made from a fight read on the game's board");
         Assessment a = r.a;
-        IsolatedProblem iso = alone(e);
+        IsolatedProblem iso = reference == null ? alone(e) : GameFrame.sameSurroundings(props, brain, e, reference);
         out.own = iso;
         out.notes.addAll(iso.warnings);
         out.looks.add(new Clutter.Look("the best move", iso.solvedKar));
@@ -805,7 +858,8 @@ public class CutCheck {
         if (!bests) out.notes.add("the game's best move " + out.bestGame + " is not the answer on its own (" + out.bestOwn + " is)");
         if (out.working.size() > 1) out.notes.add("more than one first move works on its own: " + String.join(" ", out.working));
         if (out.working.isEmpty()) out.notes.add("no first move looked at works on its own");
-        out.verdict = n == 0 || !stakesSame || !bests || !onlyOwn.isEmpty() || out.working.isEmpty() ? "different" : onlyGame.isEmpty() ? "same" : "simpler";
+        out.moveVerdict = !bests || !onlyOwn.isEmpty() || out.working.isEmpty() ? "different" : onlyGame.isEmpty() ? "same" : "simpler";
+        out.verdict = n == 0 || !stakesSame ? "different" : out.moveVerdict;
         out.same = out.verdict.equals("same");
         out.seconds = (System.currentTimeMillis() - started) / 1000;
         return out;
@@ -868,6 +922,10 @@ public class CutCheck {
     // readings for each first move: a minute or two, so only a search asks, of a cut that has
     // passed everything else
     public List<String> deeper(Extraction e, Result r) throws Exception {
+        return deeper(e, r, new ArrayList<>());
+    }
+
+    List<String> deeper(Extraction e, Result r, List<List<String>> partialLines) throws Exception {
         List<String> out = new ArrayList<>();
         IsolatedProblem iso = r.own;
         if (iso == null || r.working.isEmpty()) return out;
@@ -891,7 +949,10 @@ public class CutCheck {
                         Node n3 = n2.addBasicMove(c.x, c.y);
                         KataAnalysisResult k3 = na.analyzeNode(brain, n3, tryVisits, near, true, iso.filledStones);
                         String most = mostOf(iso, k3);
-                        if (most != null) out.add(first + " " + reply + " " + answer + " (" + most + ")");
+                        if (most != null) {
+                            partialLines.add(List.of(first, reply, answer));
+                            out.add(first + " " + reply + " " + answer + " (" + most + ")");
+                        }
                     }
                 }
             } finally {

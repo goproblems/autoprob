@@ -110,6 +110,9 @@ public class ProblemBuilder {
         public boolean complete;
         public String sgf;
         public int rightLines, wrongMoves;
+        // Separate from the every-point audit: a fully audited tree may still
+        // have hit a line limit, or lost an illegal move when copied to SGF.
+        public int cutShort, omitted;
         public long seconds;
         public boolean stopped;
     }
@@ -255,6 +258,7 @@ public class ProblemBuilder {
         for (String note : b.gen.notes) if (!note.endsWith(" cut short")) b.notes.add(note);
         List<SolutionPathGenerator.Cut> cuts = new ArrayList<>();
         for (SolutionPathGenerator.Cut cut : b.gen.cut) if (rightEnd(b.iso.problem, cut.at())) cuts.add(cut);
+        b.cutShort = cuts.size();
         if (!cuts.isEmpty()) b.notes.add(cuts.size() + " line" + (cuts.size() == 1 ? "" : "s") + " cut short");
         for (SolutionPathGenerator.Cut cut : cuts) b.notes.add("line cut short at " + DecisionRecord.key(cut.at()) + ": " + cut.why());
         if (b.refutations != null) b.notes.addAll(b.refutations.notes);
@@ -1154,12 +1158,16 @@ public class ProblemBuilder {
         ChoiceParams params = ChoiceParams.fromProps(props);
         DecisionFeatureExtractor extractor = new DecisionFeatureExtractor(props, brain, other, params);
         StatusJudge judge = new StatusJudge(other, params.statusStones);
+        // A close escape or a ko can need a deeper second-board read than
+        // the individual continuations. Keep this separate from tree depth.
+        int checkVisits = Integer.parseInt(given.getProperty("fromgame.check_visits", "0"));
         int differ = 0;
         for (Node baby : b.iso.problem.babies) {
             Point p = baby.findMove();
             if (p == null || !other.problem.legalMove(p)) continue;
             Node tried = other.problem.addBasicMove(p.x, p.y);
-            KataAnalysisResult after = extractor.after(tried);
+            KataAnalysisResult after = checkVisits > 0
+                    ? extractor.analyzeNear(tried, checkVisits) : extractor.after(tried);
             StatusJudge.Status status = after.isError() ? null : judge.status(tried, after);
             other.problem.removeChildNode(tried);
             boolean right = baby.searchForTheTruth();
@@ -1167,6 +1175,7 @@ public class ProblemBuilder {
             if (!agrees) differ++;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("move", Intersection.toGTPloc(p.x, p.y, 19));
+            if (checkVisits > 0) row.put("visits", checkVisits);
             row.put("tree", right ? "right" : "wrong");
             row.put("other", status == null ? "error" : status.name().toLowerCase());
             row.put("agrees", agrees);
@@ -1289,6 +1298,7 @@ public class ProblemBuilder {
         int[] counts = new int[2];
         graft(b, b.iso.problem, root, counts);
         b.rightLines = counts[0];
+        b.omitted = counts[1];
         if (counts[1] > 0) b.notes.add(counts[1] + " move" + (counts[1] == 1 ? "" : "s") + " of the tree cannot be played on the problem's own board, and were left out of the sgf");
         // how hard it is likely to be on the site, from the tree as it goes into the file: the
         // old tool wrote the same tag, and whoever posts the problem has a level to give it

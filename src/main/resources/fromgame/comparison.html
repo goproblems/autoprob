@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>AutoProb · Blind review</title>
+<style>/* STYLE */</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="logo"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#164f41"/><path stroke="#93baaa" d="M9 3v24m12-24v24M3 9h24M3 21h24"/><circle cx="9" cy="9" r="5" fill="#f6efe1"/><circle cx="21" cy="21" r="5" fill="#f6efe1"/><circle cx="21" cy="9" r="5" fill="#152924"/></svg>AutoProb<span>/</span>Blind review</div>
+    <div class="buttons"><span id="saved" role="status"></span><button id="backup">Save file</button><button id="restore">Load file</button><input id="file" hidden type="file" accept=".json"></div>
+  </div>
+</header>
+<main>
+  <section id="study">
+    <div class="row" id="top"><div><div class="overline" id="count"></div><h1 id="task"></h1></div>
+      <div class="buttons"><button id="prev" aria-label="Previous pair">←</button><select id="jump" aria-label="Go to pair"></select><button id="next" aria-label="Next pair">→</button></div>
+    </div>
+    <div id="rail" aria-label="Pair progress"></div>
+    <div class="row" id="instructions"><p>Judge each version on its own. Some pairs may be identical.</p><button id="explore" aria-pressed="false">Explore moves</button></div>
+    <div id="sides"></div>
+    <section id="choice" class="panel">
+      <div class="row"><h2>Which do you prefer?</h2><div id="preference" class="segments" role="group" aria-label="Preference"></div></div>
+      <div class="row"><input id="note" placeholder="Optional note about shape or play" aria-label="Pair note" maxlength="700"><button id="advance" class="primary">Save &amp; continue →</button></div>
+      <p id="hint" role="status"></p>
+    </section>
+    <p class="foot">Scores stay in this browser. Save a file to back them up or move to another browser. The answer key stays hidden until you finish.</p>
+  </section>
+  <section id="results" hidden></section>
+</main>
+<dialog id="confirmation" aria-labelledby="confirmTitle">
+  <form method="dialog">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmDetail"></p>
+    <div class="buttons"><button value="cancel" autofocus>Cancel</button><button id="accept" value="ok" class="primary"></button></div>
+  </form>
+</dialog>
+<template id="side">
+  <article class="panel">
+    <div class="row sideHead"><h2></h2><span class="status"></span></div>
+    <div class="diagram"></div>
+    <div class="play" hidden>
+      <div class="buttons"><button class="root">Reset</button><button class="back">← Undo</button><span class="path"></span></div>
+      <div class="moves buttons"></div><div class="comment"></div>
+    </div>
+    <div class="rate">
+      <div class="segments"></div>
+      <details><summary>Flag issues</summary><div class="flags"></div></details>
+    </div>
+  </article>
+</template>
+<script type="application/json" id="data">/* STUDY */</script>
+<script>/* SCRIPT */</script>
+</body>
+</html>

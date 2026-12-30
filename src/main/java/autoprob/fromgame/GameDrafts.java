@@ -60,7 +60,7 @@ public final class GameDrafts {
         }
     }
 
-    private ProblemDraft read(Path file) throws Exception {
+    ProblemDraft read(Path file) throws Exception {
         if (!file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".sgf")) {
             throw new IllegalArgumentException("Expected an SGF file: " + file);
         }
@@ -99,13 +99,24 @@ public final class GameDrafts {
         return new ProblemDraft(sgf, genre, sourceId, null, rating, null);
     }
 
-    private void send(Path file, ProblemDraft draft) throws Exception {
+    static class Rejected extends IOException {
+        Rejected(int status, String message) {
+            super("HTTP " + status + " " + message);
+        }
+    }
+
+    JsonObject send(Path file, ProblemDraft draft) throws Exception {
         var response = client.makePostRequest("api.problem.drafts", null, json.toJson(draft), JsonObject.class, props);
         if (!response.isSuccess()) {
+            int status = response.getStatusCode();
+            if (status == 400 || status == 409 || status == 422) {
+                throw new Rejected(status, file + ": " + response.getErrorMessage());
+            }
             throw new IOException(file + ": HTTP " + response.getStatusCode() + " " + response.getErrorMessage());
         }
         JsonObject result = response.getData();
         int id = result.get("id").getAsInt();
+        if (id <= 0) throw new IOException("Missing draft ID for " + file);
         JsonObject receipt = new JsonObject();
         receipt.addProperty("sourceId", draft.sourceId);
         receipt.addProperty("id", id);
@@ -113,5 +124,6 @@ public final class GameDrafts {
         receipt.addProperty("url", props.getProperty("baseurl") + "problem-drafts/" + id + "/resolve");
         Files.writeString(file.resolveSibling(file.getFileName() + ".draft.json"), json.toJson(receipt) + "\n");
         System.out.println((response.getStatusCode() == 201 ? "Created " : "Existing ") + receipt);
+        return receipt;
     }
 }

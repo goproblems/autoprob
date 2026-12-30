@@ -41,6 +41,7 @@ target/
 
 # autoprob scan progress and benchmark run output
 zpos
+backlog.sqlite*
 *.stderr
 
 # redo run records, review output and case replay results (cases/ is committed)

@@ -1,6 +1,7 @@
 package autoprob.fromgame;
 
 import java.awt.Point;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
@@ -107,7 +108,59 @@ public class Simplify {
         // the group's among them it must still be the same side
         if (turned.isEmpty() || c.empty() || c.attacker() != attacker) return null;
 
-        // the wall again, round what is left
+        return rewall(e, c);
+    }
+
+    // A dead clump can still share a liberty with the group. Deleting it
+    // would open an escape. Instead bring the wall up to that liberty, keeping
+    // the point itself empty. The clump's other liberties fall outside unless
+    // the remaining stones can reach them through the original pocket.
+    Extraction close(Extraction e, Clutter.Clump clump) {
+        Point shared = clump.sharedLiberty();
+        if (shared == null || !trimWall || !e.enclosed || e.open || e.empty() || e.byHand() || e.local == null) return null;
+        Extraction c = new Extraction(e.board, e.solver);
+        c.take(e);
+        int attacker = c.attacker();
+        for (Point p : clump.stones) {
+            if (!c.inside[p.x][p.y] || c.stakes.contains(p) || c.stone(p.x, p.y) != GameRecord.other(attacker)) return null;
+            c.shown[p.x][p.y] = false;
+            c.added.board[p.x][p.y].stone = attacker;
+            c.inside[p.x][p.y] = false;
+            c.core[p.x][p.y] = false;
+            c.turned.add(p);
+        }
+
+        boolean[][] keep = new boolean[19][19];
+        ArrayDeque<Point> todo = new ArrayDeque<>();
+        for (int x = 0; x < 19; x++) for (int y = 0; y < 19; y++) {
+            if (c.inside[x][y] && c.stone(x, y) != Intersection.EMPTY) {
+                keep[x][y] = true;
+                todo.add(new Point(x, y));
+            }
+        }
+        while (!todo.isEmpty()) {
+            Point p = todo.remove();
+            for (int[] d : SIDES) {
+                int x = p.x + d[0], y = p.y + d[1];
+                if (x < 0 || x >= 19 || y < 0 || y >= 19 || keep[x][y] || !c.inside[x][y]) continue;
+                keep[x][y] = true;
+                todo.add(new Point(x, y));
+            }
+        }
+        for (int x = 0; x < 19; x++) for (int y = 0; y < 19; y++) {
+            if (c.inside[x][y] && !keep[x][y]) c.inside[x][y] = c.core[x][y] = false;
+        }
+        if (!keep[shared.x][shared.y] || rewall(e, c) == null) return null;
+        // No new opening into the old pocket, nor a new stone on a liberty.
+        for (int x = 0; x < 19; x++) for (int y = 0; y < 19; y++) {
+            if (!EnclosedCut.beside(keep, x, y)) continue;
+            if ((e.stone(x, y) == Intersection.EMPTY) != (c.stone(x, y) == Intersection.EMPTY)) return null;
+        }
+        return c;
+    }
+
+    private Extraction rewall(Extraction e, Extraction c) {
+        int attacker = c.attacker(), defender = GameRecord.other(attacker);
         for (Point p : c.patches) c.added.board[p.x][p.y].stone = Intersection.EMPTY;
         c.patches.clear();
         c.cuts.clear();
@@ -118,6 +171,35 @@ public class Simplify {
         EnclosedCut.picture(c);
         EnclosedCut.wallNotes(c);
         return c.stones() < e.stones() ? c : null;
+    }
+
+    // Saved cuts may predate the single-layer rule. Give them exactly the
+    // same trim as new positions, including corner and liberty protection.
+    Extraction thinWall(Extraction e) {
+        if (!trimWall || e.byHand() || !e.enclosed || e.open || !e.trimmed.isEmpty()) return null;
+        Extraction c = new Extraction(e.board, e.solver);
+        c.take(e);
+        cutter.trim(c, c.attacker());
+        if (c.trimmed.isEmpty() || !wallIntact(e, EnclosedCut.chains(e), c)) return null;
+        EnclosedCut.wallNotes(c);
+        EnclosedCut.picture(c);
+        return c;
+    }
+
+    private boolean wallIntact(Extraction e, int[][] before, Extraction c) {
+        int[][] after = EnclosedCut.chains(c);
+        int[] kept = new int[19 * 19 + 1];
+        int attacker = e.attacker();
+        for (int x = 0; x < 19; x++) for (int y = 0; y < 19; y++) {
+            if (c.stone(x, y) != attacker) continue;
+            int id = before[x][y], now = after[x][y];
+            if (kept[id] == 0) {
+                kept[id] = now;
+                int min = Math.min(wallLiberties, EnclosedCut.liberties(e, before, id));
+                if (EnclosedCut.liberties(c, after, now) < min) return false;
+            } else if (kept[id] != now) return false;
+        }
+        return true;
     }
 
     // the stones of the group's that hold no liberty of their own, turned into stones of the

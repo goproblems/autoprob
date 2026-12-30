@@ -422,8 +422,8 @@ public class EnclosedCut {
     // every stone of the game's that they have. a first version that went by touching the
     // inside alone left out five of theirs: D9, H2, M7, M8 and P12.
     //
-    // whether the problem reads the same without the stones left out is for the check to
-    // find (CutCheck.check), which puts them back when it does not
+    // The check judges the trimmed cut. Stones behind the wall stay out
+    // even if that means passing over the candidate.
     void trim(Extraction e, int attacker) {
         // the inside as the wall has it: the pocket, and the empty points shut in with it.
         // what is shut in depends on which stones are needed and the other way round, so both
@@ -485,7 +485,8 @@ public class EnclosedCut {
         List<Point> behind = new ArrayList<>();
         for (int x = 0; x < 19; x++)
             for (int y = 0; y < 19; y++) {
-                if (e.stone(x, y) == attacker && !e.inside[x][y] && !needed[x][y]) behind.add(new Point(x, y));
+                if (e.stone(x, y) != attacker || e.inside[x][y]) continue;
+                if (!needed[x][y] || (e.shown[x][y] && !beside(inner, x, y))) behind.add(new Point(x, y));
             }
         // the farthest from the inside first
         behind.sort((p, q) -> Integer.compare(far(inner, q.x, q.y), far(inner, p.x, p.y)));
@@ -494,6 +495,10 @@ public class EnclosedCut {
             again = false;
             for (Point p : behind) {
                 if (e.stone(p.x, p.y) != attacker) continue;
+                // A diagonal or an opening can mark both rows of a solid
+                // wall. Only peel the exposed side, and only while the
+                // other three stones still connect around this point.
+                if (needed[p.x][p.y] && !outerCorner(e, inner, p.x, p.y, attacker)) continue;
                 // a stone that was the group's (Simplify) is in the problem as a stone put
                 // in: left out, the point is empty, and the game's stone there stays unshown
                 boolean was = e.turned.contains(p);
@@ -508,7 +513,7 @@ public class EnclosedCut {
                 boolean ok = true;
                 for (int x = 0; x < 19 && ok; x++)
                     for (int y = 0; y < 19 && ok; y++) {
-                        if (!needed[x][y] || before[x][y] != id) continue;
+                        if (!needed[x][y] || before[x][y] != id || (x == p.x && y == p.y)) continue;
                         if (one == 0) one = after[x][y];
                         else if (after[x][y] != one) ok = false;
                     }
@@ -517,6 +522,7 @@ public class EnclosedCut {
                     if (has < trimLiberties && has < had) ok = false;
                 }
                 if (ok) {
+                    needed[p.x][p.y] = false;
                     if (was) e.turned.remove(p);
                     else e.trimmed.add(p);
                     again = true;
@@ -527,6 +533,24 @@ public class EnclosedCut {
                 }
             }
         }
+    }
+
+    // A corner of a 2x2 block facing empty space outside the pocket.
+    // No point of the block may belong to the fight itself.
+    private static boolean outerCorner(Extraction e, boolean[][] inner, int x, int y, int wall) {
+        for (int dx : new int[]{-1, 1}) for (int dy : new int[]{-1, 1}) {
+            int u = x + dx, v = y + dy;
+            if (u < 0 || u >= 19 || v < 0 || v >= 19) continue;
+            if (inner[u][y] || inner[x][v] || inner[u][v]) continue;
+            if (e.stone(u, y) != wall || e.stone(x, v) != wall || e.stone(u, v) != wall) continue;
+            if (outside(e, inner, x - dx, y) || outside(e, inner, x, y - dy)) return true;
+        }
+        return false;
+    }
+
+    private static boolean outside(Extraction e, boolean[][] inner, int x, int y) {
+        return x >= 0 && x < 19 && y >= 0 && y < 19 && !inner[x][y] && !beside(inner, x, y)
+                && e.stone(x, y) == Intersection.EMPTY;
     }
 
     // whether the stones the wall needs round an empty point are one chain already without

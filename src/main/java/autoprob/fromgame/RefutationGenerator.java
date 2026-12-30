@@ -723,7 +723,7 @@ public class RefutationGenerator {
         public Double prior;     // katago's policy for it
         public String why;       // what the judge makes of it
         public boolean game;     // the move the game went on with
-        public String say;       // what the file says at the move, as a comment: "only ko"
+        public String say;       // comment at the move in the file, e.g. "only ko" or "dead in gote"
     }
 
     public RefutationGenerator(Properties props, KataBrain brain, IsolatedProblem iso) {
@@ -1084,7 +1084,8 @@ public class RefutationGenerator {
         System.out.println("wrong move " + name + (game ? " (the game's)" : "") + String.format(": played %.2f, prior %s, %s", humanShare,
                 prior == null ? "-" : String.format("%.2f", prior), wi.why));
 
-        // katago's answer
+        // A missing reading is no evidence that the opponent can pass.
+        if (after.moveInfos == null || after.moveInfos.isEmpty()) return true;
         String answer = null;
         for (MoveInfo mi : after.moveInfos) {
             if (!mi.move.equals("pass")) {
@@ -1092,13 +1093,15 @@ public class RefutationGenerator {
                 break;
             }
         }
-        if (answer == null) return true; // nothing to answer with: the move just does nothing
-        Point ap = Intersection.gtp2point(answer);
-        if (!tried.legalMove(ap)) return true;
-        // an answer away from the fight is no answer: the move did nothing, and the opponent
-        // has a move to spare for something else. the wrong move stands on its own then
-        if (!human.inProblem(tried, ap.x, ap.y)) {
-            wi.why += "; the opponent need not answer it (katago plays " + answer + ", away from the problem)";
+        Point ap = answer == null ? null : Intersection.gtp2point(answer);
+        if (ap != null && !tried.legalMove(ap)) return true;
+        // The wrong move stands alone when the opponent passes or plays away.
+        if (ap == null || !human.inProblem(tried, ap.x, ap.y)) {
+            wi.why += ap == null ? "; katago passes" : "; the opponent need not answer it (katago plays " + answer + ", away from the problem)";
+            if (status == StatusJudge.Status.FAIL && !out() && tried.getKo() == null && !StatusJudge.kills(iso)
+                    && allLost(after) && allLost(passed(List.of(tried)).get(0))) {
+                wi.say = "dead in gote";
+            }
             return true;
         }
         Node answered = tried.addBasicMove(ap.x, ap.y);
@@ -1108,6 +1111,14 @@ public class RefutationGenerator {
         added++;
         pending.add(answered);
         return true;
+    }
+
+    // Failing to save enough stones can still be a partial save. For "dead in gote"
+    // the whole group must be plainly lost even with the solver to play again.
+    private boolean allLost(KataAnalysisResult kar) {
+        if (kar == null || kar.ownership == null || iso.stakes.isEmpty()) return false;
+        int sign = iso.solverColor == Intersection.BLACK ? 1 : -1;
+        return iso.stakes.stream().allMatch(s -> sign * kar.ownership.get(s.x + s.y * 19) <= -plain);
     }
 
     // the rest of the wrong lines whose wrong move and answer are in (pending). after an

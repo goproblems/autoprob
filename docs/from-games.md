@@ -28,9 +28,10 @@ bash gotool.sh cmd=game-solve  path=<game.sgf> [turn=132] [depth=quick] [frame=s
 against the game (section 5): the way to look at an extraction without making a tree. A
 cut that checks as a problem has the group's own dead stones that lie apart from it left
 out (section 5c); `fromgame.tidy=false` keeps the cut as first made. It is then made simpler
-(section 5e): stones of the group's that hold no liberty of their own become stones of the
-wall. `fromgame.simplify=false` leaves that out, and `tree=false simpler=true` prints what
-the rule would make of a cut without checking it.
+(sections 5e and 5f). The scanner tries to shorten the wall and remove dead stones
+or tails that do nothing for the fight. `fromgame.simplify=false` skips these steps.
+With `tree=false simpler=true` the tool prints an unchecked proposal for the tail
+rule. Add `probe=true` to see the outside proposals and check them with KataGo.
 
 ```
 bash gotool.sh cmd=game-try path=<game.sgf> try=A16,B17 [visits=4000] [take=D18] [put=WB18]
@@ -261,9 +262,11 @@ keeps every stone of the game's that they have. A first version that went by tou
 inside alone left out five of theirs. At `2010-02-23-247` it leaves out L12 and nothing
 else, at `2010-02-23-290` O13 and P11.
 
-The rule goes by where a stone stands, and whether the problem reads the same without it
-is for the check to find: when the cut does not read as the game does, it is checked again
-with those stones back, and they stay when it reads better with them.
+When a corner or opening would keep a second layer in a solid 2×2 block,
+try removing its exposed outside corner. Leave the stones next to the fight
+alone and recheck connectivity and liberties after each removal. New scans
+judge the trimmed diagram. If it fails, the scanner passes over that position
+without putting the second layer back.
 
 **The first three rules were wider until 2026-12-10.** Any stone within one point of the
 inside stayed, any stone within one point of an opening, and every stone counted for
@@ -1126,6 +1129,37 @@ four stones of the group's running to the top edge, which the user took off by h
 the group the liberties it lost another way (5d). That changes what the group can do
 there, and is thought out for each problem with `take=` and `put=`.
 
+### 5f. Simplifying the outside
+
+New positions get the wall trim in section 4. Two further rules apply before
+the duplicate and ko checks. Both leave the original stones at stake in place
+and skip hand edits. Disable them with `fromgame.simplify_outside=false`.
+
+1. A dead group can share a liberty with the stones at stake. Simply deleting
+   the group can open an escape. When that one liberty is the only reason
+   `Clutter` keeps the group, move the wall to its far side. Keep the liberty
+   empty. Drop the empty points that can no longer be reached from the
+   remaining stones through the pocket. Discard the proposal if it changes
+   which points next to the remaining pocket are empty. Try the largest
+   saving, then fall back to the tail rule in section 5e.
+2. Older queued cuts can still have a second row behind the wall. When
+   revisiting one, trim that row first. Removing the outermost stones can
+   shift the artificial stones used for analysis. If only the stones at
+   stake disagree, read the thinner cut again with the original artificial
+   surroundings. The first moves and reply checks must agree in both
+   settings, and the comparison with fixed surroundings must recover the
+   original stones at stake. Check ko and site duplicates on the thin cut.
+
+Each proposal must pass the checks in section 5e. Even a unique first move
+can hide a different fight. For example, after move 224 of `KGS-2013-0231`,
+closing the wall beyond L6 reduced the saved 71-stone cut to 41 stones.
+KataGo still chose E2, but its comparison with a pass no longer included
+five of the original black stones and brought in White L3 and M3. The scanner
+rejected that version. Trimming D7, D6, P3, R7 and R6, then N11, O11, Q10 and
+R10, left 62 stones. The automatic frame gave a different ownership map.
+With the surroundings fixed, all eleven black stones were still at stake.
+E2 remained the sole solution in both readings.
+
 ### 6. The other cut: an area with walls (`fromgame.cut=walls`)
 
 A group that is not enclosed has chains of both colors running out of the picture, and no
@@ -1333,8 +1367,15 @@ A move goes in only if the validator's `StatusJudge` reads it as failing.
 `fromgame.wrong_max_later` (3) limits how many go in at a later position, and
 `fromgame.wrong_max_first` at the first (0: no limit).
 
-**How far a wrong line goes** (`RefutationGenerator.goOn`). Every wrong move gets KataGo's
-answer. After that answer the solver goes on with the moves that
+**When the opponent can play away** (`RefutationGenerator.wrong`). If KataGo passes or
+answers outside the problem, the wrong move ends its branch. In a problem to live, the
+generator adds the SGF comment `dead in gote` when all the stones at stake are plainly
+lost even after the opponent passes and the solver gets another turn. For example, White
+C2 in KGS-2012-0103 after move 167 loses all five stones even if Black passes. The same
+point wins later in the solution. The comment goes only on the losing move.
+
+**How far a wrong line goes** (`RefutationGenerator.goOn`). After KataGo's local answer
+the solver goes on with the moves that
 
 - people play there: at least `fromgame.wrong_min_continue` of what the human policy has
   for 10k, 5k or 1d in the problem (0.10 at the solver's second move of the line, 0.15 at
@@ -1853,6 +1894,220 @@ net or a ladder, which the frame then shuts in from every side: seven of them re
 with the frame's komi well inside its range came out the same. A test for a wall that
 actually closes would turn those away before the two or three minutes each costs.
 
+## Keeping a candidate backlog (`game-pipeline`)
+
+The scanner can fill a local queue while tree building and draft submission stay
+off. Put `path` (the games folder), `fromgame.output_dir` (the cuts folder),
+`fromgame.backlog` (the path to `backlog.sqlite`) and the engine settings in the
+local properties file. Keep a separate backlog for each collection of games.
+The SQLite file tracks the work. A read-only `backlog.html` beside it refreshes
+every minute. Each queued or ready candidate shows the starting position from
+the saved cut, with links to the cut, game and, when ready, tree. Click the
+board to open the full-size image. The scanner caches these diagrams in
+`backlog-boards/` beside the page.
+
+```bash
+bash gotool.sh cmd=game-pipeline stage=scan kata.config=config/search_analysis.cfg
+bash gotool.sh cmd=game-pipeline stage=status
+bash gotool.sh cmd=game-pipeline stage=list limit=5 boards=true
+bash gotool.sh cmd=game-pipeline stage=simplify candidate=131
+bash gotool.sh cmd=game-pipeline stage=stop
+```
+
+`scan` uses the search without requiring a mistake, including the site and ko
+checks. It continues to the end of the games folder unless given a positive
+`limit` for new candidates or `fromgame.search_max_games` for games. It finishes the
+current game before stopping, so a single game can take it past the candidate
+limit. `stop` requests that same clean stop. Run `scan` again to resume.
+`status` and `list` work during a scan and start no engine. Use `state=ready`,
+`state=held` or `state=submitted` with `list` to inspect the other stages.
+
+New scans run the cleanup automatically. Use `stage=simplify candidate=<number>`
+to revisit a single queued setup using its saved SGF and interior points.
+This runs KataGo, checks the site for duplicates and checks the clean solutions
+again. It builds no tree and submits nothing. On success the candidate keeps
+its number and place in the queue. The viewer links to the smaller SGF under
+**Cut** and the first saved SGF under **Original**. The journal stays intact.
+
+The history of all positions examined in depth remains in
+`autoprob_search.jsonl`. Once a game is recorded its candidates enter the
+backlog in a transaction. The game filename and turn identify each position.
+Numbers stay fixed on restart. Both `scan` and the ordinary `game-search` with
+`fromgame.backlog` configured catch up from the record before scanning.
+`stage=sync` does just this import. A separate `search_only` analysis is excluded.
+Back up the database with the journal, saved games, cuts and trees. Replaying
+the journal alone cannot recover decisions or receipts.
+
+Version 10 of the search record includes the final setup, the interior points
+and the stones at stake. This lets the builder reproduce the position without
+parsing console logs. Older entries without this information are held if a build
+is requested. To retire a previous batch, use `stage=archive through=130` with
+the appropriate last number. This affects only queued candidates and leaves
+their files intact.
+
+### Processing the backlog
+
+```bash
+bash gotool.sh cmd=game-pipeline stage=build limit=5
+bash gotool.sh cmd=game-pipeline stage=draft
+bash gotool.sh cmd=game-pipeline stage=draft submit=true
+```
+
+- `build` reads queued candidates in number order. It checks for duplicates
+  again, builds the thorough tree with refutations and estimates its difficulty.
+  The first moves must agree with the clean solutions and the game-board check.
+  A finished tree and its report go in `trees/` beside the database with the
+  candidate number in their filenames. The entry becomes `ready`.
+- A confirmed duplicate becomes `skipped`. An unresolved audit, a truncated
+  line or an unplayable variation leaves the candidate `held` with a reason.
+  An incomplete site lookup or a transient failure leaves the item in its
+  current stage to retry on the next invocation. Other items can proceed.
+- `draft` previews only the ready entries offline. With `submit=true` on the
+  command line, it sends each unchanged tree through the same draft API as
+  `game-draft` and saves the returned draft ID and review link. Set
+  `fromgame.draft_config` to the separate, untracked editor properties file
+  described below if the scanner config has no editor key.
+
+For unattended operation use **one** of the following commands. The first
+processes the existing backlog. The second also scans for new candidates and
+processes them after each game. Both leave publication to the site's moderator.
+
+```bash
+bash gotool.sh cmd=game-pipeline stage=process submit=true
+bash gotool.sh cmd=game-pipeline stage=run submit=true kata.config=config/search_analysis.cfg
+```
+
+Both commands finish ready drafts first and then build and submit queued
+candidates one at a time. A positive `limit` bounds the number of candidates
+attempted across the stages. Omitting `submit=true` keeps the finished trees
+local. The scanner, builder and draft sender each have a lock so that two
+instances cannot claim the same work. A crash before recording a draft receipt
+leaves the exact original ready for a retry with its stable source ID.
+
+### Cleaning up the starting position with an editor
+
+Run this step on built trees when an agent or editor will review the drafts.
+Keep the scanner, tree builder and uploader separate for this workflow.
+
+```bash
+bash gotool.sh cmd=game-pipeline stage=cleanup
+bash gotool.sh cmd=game-pipeline stage=review candidate=23 kata.config=config/search_analysis.cfg
+```
+
+The first command reads the ready SGFs and writes `cleanup.json` beside the
+database. Use `limit=N` to inspect the next N trees or `candidate=23` to
+write only `cleanup-23.json`. The report gives the upper left coordinate of
+each solid 2×2 block, any isolated four-stone squares captured intact in the
+tree, and proposed edits with their remaining stone and block counts.
+
+`ShapeCleanup` tries shortening tails from each direction, trimming stones
+behind the enclosure and breaking up thick blocks. It can move the wall up to
+the end of a chain, or open a liberty at a junction to replace one lost with a
+branch. It also checks for unnecessary corners behind the end of a pocket.
+A surviving target chain must stay connected with the same number of
+liberties. It protects single-point eyes, chains in atari and squares that
+are captured intact as a group of four. A larger chain containing a square
+does not get that exception.
+
+Inspect the proposals before running the second command. Fewer stones can
+leave an escape or change a race. Copy the desired `edit` object into
+`edits.json` under the candidate number and adjust the wall as needed.
+For example, `{"23":{"take":"B14"}}` removes one wall stone. When shortening
+the target itself, include `trim` with the exact subset of the original
+stones at stake that will disappear or change color. The review rejects
+unlisted changes to the target and still requires the retained fight, clean
+solutions, site check and rebuilt tree to pass. Recheck the solution branches
+and compare close matches on the site before selecting a revision.
+
+Two optional fields in an edit request a closer reading when an audit
+raises a specific concern.
+
+- `"focusTarget":true` uses the original stones at stake to locate the fight
+  on the full game board. Use this if a new assessment drifted to an
+  unrelated fight elsewhere. The moves are still chosen by the engine.
+- `"compareReplies":true` compares partial saves **after a correct start**
+  on a wall edit with the same target. For each flagged three-move line,
+  both positions must show a clear failure losing exactly the same stones
+  at 4,000 visits. Inspect `thirdMoves` in the report. This option cannot
+  excuse a partial first move or be used to approve a partial save after
+  shortening the target.
+
+If the tree and the game board disagree on a first move, use
+`fromgame.check_visits=12000` to deepen the independent check of **every**
+first move in the tree. The default uses the normal visit count for the
+chosen tree depth. For an edit that already has an audit, add `retry=true`.
+Disagreement still prevents the tree from being marked ready.
+
+Both commands leave the original queue and its draft selection intact.
+Use `game-draft` on a separate directory of selected SGFs to send reviewed
+versions. The ordinary `stage=draft` command still uses the ready trees in
+its configured database.
+
+### Comparing an editorial review with the regular builder
+
+Work in a separate folder. Make a SQLite backup of the queue there, keeping
+the paths to the original games and cuts. Set `fromgame.backlog` to that copy
+for **every** command in the study. Use a fresh copy with no prior ready items
+or restrict its ready rows to the cohort. Keep the live backlog out of this
+experiment. Neither of the two review stages accepts `submit=true`.
+
+1. Run `stage=build limit=25` in the copy. Count passing trees, then build as
+   many more as needed in queue order. Resolve temporary failures first.
+   The selection is the first 25 ready rows by candidate number. Keep the
+   baseline SGFs and their audit reports unchanged.
+2. Inspect the cuts and trees. Store proposed changes in `edits.json` beside
+   the copy, keyed by candidate number. A setup edit uses the same `take` and
+   `put` syntax as section 5d. For example, `{"23":{"take":"B9","put":"BC9"}}`.
+   Run `stage=review` with the same engine settings as the build. Use
+   `candidate=23` to read one proposal or `retry=true` to recheck a saved one.
+   `queued=true` lets the setup checks start while the baseline builds.
+   The command reads proposals supplied by an editor or an agent. It makes
+   no model API calls. It checks the fight and clean answers again, looks
+   for partial successes and duplicates, and rebuilds the entire tree on
+   the changed board. Only a passing edit gets an SGF under `reviewed/`.
+   Each audit is keyed by its exact input. Preserve the JSON field order
+   when reusing an audit.
+3. A tree-only proposal such as `{"23":{"tenuki":["C2 D2"]}}` names an
+   opponent reply on a correct line, with the whole path from the start.
+   The classifier checks whether the solver can pass there even when the
+   opponent wins every ko. Only confirmed branches are removed. The parent
+   becomes a correct endpoint when the last reply is removed. Difficulty is
+   estimated again. To shorten an approved setup edit, append `tenuki` to
+   that edit after the setup audit has finished.
+   For a wrong move left without a reply, `{"23":{"finish":{"D16":"E16"}}}`
+   proposes E16 as a refutation of D16. To repair a deeper leaf, give the
+   entire sequence ending in the solver's move, for example
+   `{"finish":{"D7 C8 C7 D8 E5":"E8"}}`. A 4,000-visit check must find that
+   ignoring the try lets the solver succeed and the reply defeats it.
+   Use `"gote"` in place
+   of a coordinate to propose a comment when the solver fails even after an
+   opponent pass. Inspect the recorded pass checks before accepting the edit.
+   For a forced capture that is obvious to the intended solver, an editor
+   can supply the whole path in `routine`, for example
+   `{"23":{"routine":["B2 C2 A2 B1 A1"]}}`. The last exchange must be
+   unbranched and end by taking the reply. Both the earlier endpoint and
+   the final capture must still solve the problem against all ko threats.
+4. Record the final editorial decisions in `decisions.json`. Every passing
+   baseline needs an explicit `keep`, `edit` or `reject` and a nonempty note.
+   For example, `{"choices":{"23":{"decision":"keep","note":"The tail protects a liberty."}}}`.
+   Only `edit` uses a revised SGF. Both other decisions show identical trees
+   to keep the recommendation hidden. The report accounts for rejected
+   candidates separately. Optionally, `metrics` can contain `baselineSeconds`,
+   `agentSeconds`, `validationSeconds`, `input` (uncached tokens), `cached`,
+   `output` and a `note` explaining measurement limits.
+5. Run `stage=compare` with the same copy. The default is 25 pairs.
+   `limit=N` changes the sample size. The viewer embeds the parsed boards and
+   moves, hides the answer key until scoring is complete and stores progress
+   in the browser. The order and side assignments come from `shuffle.txt`.
+   Keep that file for repeatable rendering. A changed ballot gets its own
+   storage key. Use **Save file** for a portable backup. After revealing,
+   **Export results** includes the key and votes. Avoid inspecting source or
+   opening the audit files during scoring.
+
+To link the study from the main backlog, copy only the generated
+`compare.html` next to the live database and run `stage=page` on that
+database. This refreshes the page without processing candidates.
+
 ## Sending finished trees for moderator review (`game-draft`)
 
 Preview one finished tree or a directory of selected trees. Quote a path containing
@@ -1900,7 +2155,9 @@ approving moderator's account. The original import stays with the draft.
 | `fromgame.search_max_answers` | 2 | Most first moves that may work for a candidate |
 | `fromgame.search_deep_partial` | false | Whether a cut that passes everything else is also tested one move deeper for a line that fails and still gets most of the group. Off: it turns away problems the user accepted (section 5) |
 | `fromgame.partial_replies`, `fromgame.partial_answers` | 6, 5 | How many of the opponent's replies to each answer, and of the solver's moves after each, that test reads |
-| `fromgame.search_stop_after` | 1 | Candidates after which a search stops |
+| `fromgame.search_stop_after` | 1 | Candidates after which game-search stops (0 for the rest of the folder) |
+| `fromgame.backlog` | unset | SQLite path for the persistent candidate queue |
+| `fromgame.draft_config` | unset | Optional editor properties file loaded only when sending pipeline drafts |
 | `fromgame.search_max_games` | 0 | Games after which it stops (0: no limit) |
 | `fromgame.search_from` | | The game to start at, by file name |
 | `fromgame.search_any` | false | A position goes on to a closer look when moving first decides stones there, whether or not the game's move let them go |
@@ -1975,6 +2232,7 @@ approving moderator's account. The original import stays with the draft.
 | `fromgame.trim_point_stones` | 2 | How many needed stones a point of the wall's own has to lie between for the others round it to stay |
 | `fromgame.trim_point` | joins | When a point of the wall's own keeps the stones round it: `joins`, when it is what joins the needed ones; `any`, whenever it lies between them |
 | `fromgame.simplify` | true | Stones of the group's that hold no liberty of their own become wall stones in a cut that checks as a problem, when it reads the same so (section 5e) |
+| `fromgame.simplify_outside` | true | Try closing a wall beyond a shared liberty and thinning older saved cuts (section 5f). Requires `fromgame.simplify` and `fromgame.trim_wall`. |
 | `fromgame.simplify_chain` | 2 | The stones a chain keeps at least when stones of it are turned |
 | `fromgame.shut_in_points` | 6 | Most points of an empty region the wall shuts in with the inside ones, which then count as part of the problem |
 | `fromgame.every_point_near` | 0 | Visits of a quick look the points round the wall get at a solver's turn, before a full reading (0: they are not tried) |

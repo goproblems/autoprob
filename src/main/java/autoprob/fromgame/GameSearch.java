@@ -83,7 +83,8 @@ public class GameSearch {
     // decides stones there, whether or not the game's move let them go (the line's "any";
     // a look's "found" says the game's move kept them, "first" and "gain" what the look with
     // the mover passing showed)
-    static final int VERSION = 9;
+    // 10: keep the pocket and the stones at stake so the exact cut can be built later.
+    static final int VERSION = 10;
     private final Properties props;
     private final File dir, record, out;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
@@ -147,6 +148,17 @@ public class GameSearch {
     }
 
     public void run() throws Exception {
+        try (GameBacklog backlog = GameBacklog.forSearch(props)) {
+            run(backlog, null);
+        }
+    }
+
+    @FunctionalInterface
+    interface OnCandidates {
+        void found(KataBrain brain) throws Exception;
+    }
+
+    void run(GameBacklog backlog, OnCandidates consumer) throws Exception {
         String[] listed = dir.list((d, n) -> n.toLowerCase().endsWith(".sgf"));
         if (listed == null || listed.length == 0) throw new IllegalArgumentException("no sgf files in " + dir);
         List<String> names = new ArrayList<>(Arrays.asList(listed));
@@ -171,6 +183,7 @@ public class GameSearch {
         } else {
             only = null;
         }
+        if (backlog != null) backlog.sync(record.toPath());
         Set<String> done = new HashSet<>();
         String last = null;
         if (record.isFile()) {
@@ -194,6 +207,7 @@ public class GameSearch {
                 String name = names.get(i);
                 if (done.contains(name)) continue;
                 if (maxGames > 0 && games >= maxGames) break;
+                if (backlog != null && backlog.stopRequested()) break;
                 // katago can die under a search that runs for hours (a cuda error ended it in the
                 // sixth game of one run): the game it died in is gone through again with a new
                 // engine, twice at most, so that a search left alone is still going
@@ -210,11 +224,17 @@ public class GameSearch {
                         engine = new Engine(brain);
                     }
                 }
-                Files.write(record.toPath(), (gson.toJson(line) + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                String json = gson.toJson(line);
+                Files.writeString(record.toPath(), json + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                // The completed game's record is durable first. On restart sync() can
+                // finish an interrupted enqueue without allocating a second number.
+                if (backlog != null) backlog.record(json);
                 games++;
-                found += ((Number) line.getOrDefault("candidates", 0)).intValue();
+                int count = ((Number) line.getOrDefault("candidates", 0)).intValue();
+                found += count;
                 System.out.println(said(line));
-                if (found >= stopAfter) break;
+                if (count > 0 && consumer != null) consumer.found(brain);
+                if (stopAfter > 0 && found >= stopAfter) break;
             }
         } finally {
             brain.stopKataBrain();
@@ -594,8 +614,7 @@ public class GameSearch {
                         // the record has the cut that is kept
                         int before = e.stones();
                         c = check.tidy(e, c, maxAnswers);
-                        // and made simpler: the group's stones that hold no liberty of their
-                        // own become the wall (CutCheck.simpler)
+                        // Check smaller enclosures before looking for site duplicates.
                         c = check.simpler(e, c, maxAnswers);
                         if (!e.turned.isEmpty()) l.put("turned", EnclosedCut.names(e.turned));
                         if (e.stones() != before) {
@@ -685,14 +704,31 @@ public class GameSearch {
         if (!games.isDirectory() && !games.mkdirs()) throw new java.io.IOException("cannot make " + games);
         String base = file.getName().replaceAll("(?i)\\.sgf$", "");
         File problem = new File(out, base + "_p" + turn + ".sgf");
-        Files.write(problem.toPath(), ProblemBuilder.bare(game, turn, e).getBytes(StandardCharsets.UTF_8));
+        String setup = ProblemBuilder.bare(game, turn, e);
+        Files.writeString(problem.toPath(), setup, StandardCharsets.UTF_8);
+        // Save the final setup and count together after all simplifications.
+        l.put("sgf", setup);
+        l.put("stones", e.stones());
         File copy = new File(games, base + "_m" + turn + ".sgf");
         Files.copy(file.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         l.put("problem", problem.getPath());
         l.put("game", copy.getPath());
+        geometry(e, l);
         System.out.println("candidate: " + file.getName() + " after move " + turn + ", " + (e.solver == Intersection.BLACK ? "Black" : "White") + " to "
                 + (e.kills() ? "kill" : "live") + ", " + e.stakes.size() + " stones at stake");
         System.out.println(e.alone());
+    }
+
+    static void geometry(Extraction e, Map<String, Object> l) {
+        List<String> inside = new ArrayList<>();
+        for (int x = 0; x < 19; x++) for (int y = 0; y < 19; y++) {
+            if (e.inside[x][y]) inside.add(Intersection.toGTPloc(x, y, 19));
+        }
+        l.put("inside", inside);
+        l.put("stakePoints", e.stakes.stream().map(p -> Intersection.toGTPloc(p.x, p.y, 19)).toList());
+        l.put("stakes", e.stakes.size());
+        l.put("added", EnclosedCut.names(e.patches));
+        if (!e.turned.isEmpty()) l.put("turned", EnclosedCut.names(e.turned));
     }
 
     // a game's line for the console

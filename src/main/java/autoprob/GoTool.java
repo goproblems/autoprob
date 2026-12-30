@@ -135,9 +135,10 @@ public class GoTool {
         Properties props = ExecBase.getRunConfig(args);
 
         // A shared properties file must never turn a draft preview into an upload.
-        if ("game-draft".equals(props.getProperty("cmd"))) {
+        if ("game-draft".equals(props.getProperty("cmd")) || "game-pipeline".equals(props.getProperty("cmd"))) {
             boolean submit = List.of(args).contains("submit=true") && Boolean.parseBoolean(props.getProperty("submit"));
-            new autoprob.fromgame.GameDrafts(props).run(submit);
+            if ("game-pipeline".equals(props.getProperty("cmd"))) new autoprob.fromgame.GamePipeline(props).run(submit);
+            else new autoprob.fromgame.GameDrafts(props).run(submit);
             return;
         }
 

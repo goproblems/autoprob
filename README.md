@@ -134,7 +134,9 @@ It also fixes two things that made the first version blind on recent game record
 writes komi in hundredths (`KM[375]`), which KataGo was given as 375 points, and a position
 was only found when the game's very next move lost the stones.
 
-Full details, settings and known gaps are in [docs/from-games.md](docs/from-games.md).
+Follow the [scanning and editorial workflow](docs/game-workflow.md) to turn a batch of
+games into moderator drafts. [Problems from games](docs/from-games.md) covers the
+algorithms, settings and known gaps.
 
 # Redoing existing problems (validation)
 

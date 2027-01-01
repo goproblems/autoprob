@@ -1,5 +1,8 @@
 # Problems from games
 
+For day-to-day scanning, editorial review and draft submission, follow the
+[game workflow](game-workflow.md).
+
 This is autoprob's original job, rebuilt: find positions in real games that make good life
 and death problems, cut the problem out of the game, and make its tree. The first version
 (`VisRunner`, `ProblemDetector`, `PathCreator` and the Swing window) is still in the tree;

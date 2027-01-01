@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -20,6 +21,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 import autoprob.KataBrain;
+import autoprob.go.Board;
 import autoprob.go.Intersection;
 
 // cmd=game-search path=<folder of games>: goes through a folder of game records for positions
@@ -84,7 +86,9 @@ public class GameSearch {
     // a look's "found" says the game's move kept them, "first" and "gain" what the look with
     // the mover passing showed)
     // 10: keep the pocket and the stones at stake so the exact cut can be built later.
-    static final int VERSION = 10;
+    // 11: reconsider a changed fight, check narrow connections in depth, and
+    // distinguish a shared tactic from a duplicate of the whole position.
+    static final int VERSION = 11;
     private final Properties props;
     private final File dir, record, out;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
@@ -358,7 +362,7 @@ public class GameSearch {
                     String why = null;
                     if (t.missed < minStones) why = t.missed + " stones at a second look";
                     else if (t.loss < minLoss) why = "the move lost " + String.format("%.1f", t.loss) + " points";
-                    else if (same(chosen, t)) why = "the same stones as an earlier one";
+                    else if (same(game, chosen, t)) why = "the same fight as an earlier one";
                     else {
                         List<String> friends = friendsNear(game.at(at).board, t.let, k[at], k[at + 1], reach);
                         if (!friends.isEmpty()) why = "not shut in: living stones of its own at " + String.join(" ", friends);
@@ -390,7 +394,7 @@ public class GameSearch {
                 open2.sort((p, q) -> p.human != q.human ? Double.compare(p.human, q.human) : Integer.compare(p.turn, q.turn));
                 int founds = 0;
                 for (GameScanner.Turn t : open2) {
-                    String why = same(chosen, t) ? "the same stones as another one" : founds >= anyPerGame ? "more than " + anyPerGame + " without a mistake in this game" : null;
+                    String why = same(game, chosen, t) ? "the same fight as another one" : founds >= anyPerGame ? "more than " + anyPerGame + " without a mistake in this game" : null;
                     if (why != null) passed.add(t.turn + " (" + why + String.format(", found by %.0f%%", t.human * 100) + ")");
                     else {
                         chosen.add(t);
@@ -447,13 +451,31 @@ public class GameSearch {
         return (last != null && game.at(turn - 1).board.isKoShape(last)) || (next != null && game.at(turn).board.isKoShape(next));
     }
 
-    // the same side to play with mostly the same stones as a position already chosen
-    private static boolean same(List<GameScanner.Turn> chosen, GameScanner.Turn t) {
+    // A fight may resume with the same stones at stake but a different vital
+    // point. Require a change on the board as well as in KataGo's first choice:
+    // moves elsewhere and fluctuations in ownership alone should not split it.
+    private static boolean same(GameRecord game, List<GameScanner.Turn> chosen, GameScanner.Turn t) {
         for (GameScanner.Turn c : chosen) {
             if (!c.mover.equals(t.mover)) continue;
-            int both = 0;
-            for (String s : t.about) if (c.about.contains(s)) both++;
-            if (both * 2 >= Math.min(c.about.size(), t.about.size())) return true;
+            List<String> shared = new ArrayList<>(t.about);
+            shared.retainAll(c.about);
+            if (shared.size() * 2 < Math.min(c.about.size(), t.about.size())) continue;
+            if (Objects.equals(c.best, t.best) || !reshaped(game.at(c.turn).board, game.at(t.turn).board, shared)) return true;
+        }
+        return false;
+    }
+
+    // Two exchanges' worth of changed intersections in the immediate vicinity
+    // of the shared stones. This also counts captures, in either time order.
+    private static boolean reshaped(Board a, Board b, List<String> shared) {
+        Set<Integer> changed = new HashSet<>();
+        for (String name : shared) {
+            Point p = Intersection.gtp2point(name);
+            for (int x = Math.max(0, p.x - 1); x <= Math.min(18, p.x + 1); x++)
+                for (int y = Math.max(0, p.y - 1); y <= Math.min(18, p.y + 1); y++) {
+                    if (a.board[x][y].stone != b.board[x][y].stone) changed.add(x + 19 * y);
+                    if (changed.size() >= 4) return true;
+                }
         }
         return false;
     }
@@ -464,7 +486,7 @@ public class GameSearch {
     // dies by being cut from them, and cut out without them it is another problem. living:
     // its own side's by both looks, before the game's move and after it. stones of that side
     // that are not living count as part of the group. empty when the group is shut in
-    static List<String> friendsNear(autoprob.go.Board board, List<String> stones, autoprob.katastruct.KataAnalysisResult here,
+    static List<String> friendsNear(Board board, List<String> stones, autoprob.katastruct.KataAnalysisResult here,
                                     autoprob.katastruct.KataAnalysisResult next, int reach) {
         int black = 0, white = 0;
         List<Point> start = new ArrayList<>();
@@ -492,6 +514,11 @@ public class GameSearch {
                 int stone = board.board[x][y].stone;
                 if (stone == Intersection.EMPTY) {
                     if (depth[p.x][p.y] > reach) continue;
+                    // A route across two or more empty points can run through
+                    // a cut between two enemy stones. Leave that route to the
+                    // local reading. Still follow every direct liberty and
+                    // every other path to the living chain.
+                    if (depth[p.x][p.y] > 1 && flanked(board, x, y, GameRecord.other(side))) continue;
                     depth[x][y] = depth[p.x][p.y] + 1;
                     todo.add(new Point(x, y));
                 } else if (stone == side) {
@@ -510,6 +537,11 @@ public class GameSearch {
             }
         }
         return found;
+    }
+
+    private static boolean flanked(Board b, int x, int y, int enemy) {
+        return (x > 0 && x < 18 && b.board[x - 1][y].stone == enemy && b.board[x + 1][y].stone == enemy)
+                || (y > 0 && y < 18 && b.board[x][y - 1].stone == enemy && b.board[x][y + 1].stone == enemy);
     }
 
     // one position in depth: what came of it. here, next: the second look at the position and

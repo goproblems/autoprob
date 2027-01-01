@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -43,7 +44,7 @@ import autoprob.go.Intersection;
 // counting. then the correct lines of its tree are played on the cut and read by katago,
 // for the problems near enough (most stones shared, the 5x5 close). it is the cut's twin when
 //
-// - it is solved the same way: every correct line of its tree works on the cut, with an
+// - it is the same fight and every correct line of its tree works on the cut, with an
 //   answer to a move of the opponent's in at least one of them. "stones" when it is the
 //   position itself besides (nearly every stone shared, the 5x5 the same and the 9x9 all
 //   but the same), "answers" when it is another position; or
@@ -52,10 +53,10 @@ import autoprob.go.Intersection;
 //
 // the stones alone do not make a twin where there are lines to read: site problem 51713 has
 // 23 of its 25 stones in the cut of 2010-01-24-9_m138, the same 5x5 and a 9x9 three points
-// off, and not one of its five lines can be played there. and how many of the cut's stones
-// at stake the site problem has is counted and shown, and decides nothing: 47714 has 5 of
-// the 12 of the cut it is the twin of, since it shows the part of the group the fight is in
-// and no more.
+// off, and not one of its five lines can be played there. A shared short sequence alone
+// can also be a common tactic in a different fight. Compare the wider board and the
+// stones at stake as well. A smaller presentation may omit much of the group: 47714
+// has only 5 of the 12 at stake in its twin, but the surrounding positions agree.
 //
 // nothing of the game goes to the site: the stones within a few lines of the first move and
 // the first move, no names, no key. a site that cannot be asked leaves a note and nothing
@@ -86,7 +87,7 @@ public class SiteTwins {
         public List<String> failing = new ArrayList<>(); // the ones that do not, with what came of them
         public boolean more;        // it has more lines than were read
         // "stones": the position itself. "answers": another position solved the same way.
-        // null: neither
+        // A shared tactic alone has a reason but no duplicate kind.
         public String kind;
         public String why;
 
@@ -148,7 +149,7 @@ public class SiteTwins {
             StringBuilder sb = new StringBuilder();
             sb.append("held against the site (first move ").append(String.join(", ", firsts)).append(", ").append(stones).append(" stones): ").append(said())
                     .append(", ").append(seconds).append(" s\n");
-            for (Twin t : twins) sb.append("  ").append(t.why).append("\n  ").append(t.url).append('\n');
+            for (Twin t : close) if (t.why != null) sb.append("  ").append(t.why).append("\n  ").append(t.url).append('\n');
             for (String n : notes) sb.append("note: ").append(n).append('\n');
             return sb.toString();
         }
@@ -301,11 +302,13 @@ public class SiteTwins {
         }
         if (unread > 0) out.notes.add(unread + " of the site's " + entries.size() + " closest problems could not be read");
 
-        // the correct lines of the problems near enough are read on the cut, the ones most
-        // alike round the first move first
+        // Spend the reading budget on possible duplicates first. Other similar
+        // shapes are informative, but leaving them unread cannot hide a twin.
         List<Twin> near = new ArrayList<>();
         for (Twin t : out.close) if (near(t)) near.add(t);
-        near.sort((p, q) -> p.differ != q.differ ? Integer.compare(p.differ, q.differ) : Double.compare(q.share, p.share));
+        near.sort(Comparator.comparing((Twin t) -> !sameFight(t))
+                .thenComparingInt(t -> t.differ).thenComparingDouble(t -> -t.share));
+        long possible = near.stream().filter(this::sameFight).count();
         int reads = 0;
         for (Twin t : near) {
             if (lines == null || reads >= mostRead) break;
@@ -319,9 +322,9 @@ public class SiteTwins {
                 t.failing.clear();
             }
         }
-        if (near.size() > reads) {
-            out.notes.add((near.size() - reads) + (reads == 0 ? "" : " more") + " of the site's problems " + (near.size() - reads == 1 ? "is" : "are")
-                    + " near enough to be solved the same way, and " + (near.size() - reads == 1 ? "its" : "their") + " lines were not read"
+        long pending = possible - reads;
+        if (pending > 0) {
+            out.notes.add(pending + (pending == 1 ? " possible duplicate remains unread" : " possible duplicates remain unread")
                     + (lines == null ? "" : " (fromgame.twins_read)"));
         }
         // the lines decide wherever there are any: site problem 51713 has all but two of its
@@ -339,6 +342,9 @@ public class SiteTwins {
                         + (t.differ == 0 ? "is the same" : "differs at " + t.differ + " point" + (t.differ == 1 ? "" : "s")) + " and the 9x9 "
                         + (t.differWide == 0 ? (t.differ == 0 ? "too" : "no further") : "differs at " + t.differWide + " point" + (t.differWide == 1 ? "" : "s"))
                         + (linesSaid == null ? (t.answers == 0 ? " (it has one move and no line to read)" : " (its lines were not read)") : ", and " + linesSaid);
+            } else if (worked && t.answersRead > 0 && !sameFight(t)) {
+                t.why = "Shared tactic with site problem " + t.id + ". " + t.shared()
+                        + ". The wider position differs at " + t.differWide + " points.";
             } else if (worked && t.answersRead > 0) {
                 t.kind = "answers";
                 t.why = "site problem " + t.id + " is solved the same way: " + t.shared() + ", laid over at " + t.first
@@ -346,12 +352,8 @@ public class SiteTwins {
             }
         }
 
-        out.close.sort((p, q) -> {
-            int a = p.kind == null ? 0 : p.kind.equals("stones") ? 2 : 1, b = q.kind == null ? 0 : q.kind.equals("stones") ? 2 : 1;
-            if (a != b) return Integer.compare(b, a);
-            if (p.share != q.share) return Double.compare(q.share, p.share);
-            return Integer.compare(p.differ, q.differ);
-        });
+        out.close.sort(Comparator.comparingInt((Twin t) -> "stones".equals(t.kind) ? 0 : t.kind != null ? 1 : t.why != null ? 2 : 3)
+                .thenComparingDouble(t -> -t.share).thenComparingInt(t -> t.differ));
         for (Twin t : out.close) if (t.kind != null) out.twins.add(t);
         out.seconds = (System.currentTimeMillis() - started) / 1000;
         return out;
@@ -365,6 +367,14 @@ public class SiteTwins {
     // near enough for its lines to be read
     private boolean near(Twin t) {
         return t.answers > 0 && t.share >= answersShare && t.differ <= answersDiffer;
+    }
+
+    // A common tactic in a small part of a much larger fight is insufficient
+    // evidence. Require either half the stones at stake or the configured
+    // share of agreement across the wider square (including board edges).
+    private boolean sameFight(Twin t) {
+        int width = 2 * window + 1;
+        return itself(t) || 2 * t.held >= t.stakes || 1.0 - (double) t.differWide / (width * width) >= answersShare;
     }
 
     // the site problem's correct lines read on the cut. a line of one move that is a first
@@ -444,7 +454,8 @@ public class SiteTwins {
                         w.here.add(key);
                     }
                     w.lines = w.mapped.size();
-                    long key = (itself(w) ? 2 : near(w) ? 1 : 0) * 1_000_000_000L + w.common * 1_000_000L + (99 - Math.min(99, w.differ)) * 10_000L + Math.min(9_999, playable);
+                    int match = itself(w) ? 3 : !near(w) ? 0 : sameFight(w) ? 2 : 1;
+                    long key = match * 1_000_000_000L + w.common * 1_000_000L + (99 - Math.min(99, w.differ)) * 10_000L + Math.min(9_999, playable);
                     if (key <= bestKey) continue;
                     bestKey = key;
                     best = w;

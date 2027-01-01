@@ -337,10 +337,11 @@ the game's board:
   becomes of the stones at stake, between what a pass leaves of them (0) and what the best
   move does (1): a move works from 0.7 and fails up to 0.3. Every other empty point inside
   is tried on the problem's own board as well, so that the number of answers is known;
-- **the result has to be plain**: stones at stake that are half one side's after the best
-  move, or a ko taken in the first ten moves of KataGo's own line, are reported. That does
-  not find every ko: on a board without ko threats a ko the solver takes first reads as
-  life, which is what section 5b is for;
+- **The result has to be plain.** The check reports unsettled stones and kos in the
+  first ten moves of KataGo's line. On the isolated board it ignores a ko only when
+  both capture and recapture are outside the cut and its margin. This keeps a ko in
+  the artificial fill from deciding the result. The game board and the separate
+  reading with the opponent winning every ko (section 5b) keep their full checks.
 - **no second-best result that is a kind of success** (`Result.partial`): a first move that
   fails by the tree's own judge (it leaves the solver short of more stones at stake than
   `redo.status_stones`) and still ends with more than half of the group's own stones as
@@ -449,13 +450,20 @@ So the site only supplies the candidates, and they are judged here:
    read at `twins_visits` (600) with the opponent to move: it works by what becomes of the
    stones at stake, as a first move does in the check. A line that ends on the opponent's
    move is read without that move. At most `twins_lines` (12) lines of a problem, for the
-   `twins_read` (8) problems most alike round the first move.
+   `twins_read` (8) problems most alike round the first move. Plausible duplicates get
+   priority over more distant matches.
 
-A site problem is the cut's **twin** when every line read works and at least one of them
-answers a move of the opponent's. It is called *this position* when it is the same position
-besides (`twins_stones_share`, 0.9, of the stones shared, the 5x5 the same, the 9x9 at most
-`twins_stones_wide`, 4, points off), and *solved the same way* when it is another. A site
-problem of one move has no line to read, and is a twin only as the same position.
+A site problem counts as **the same position** when at least `twins_stones_share`
+(0.9) of the stones match, the 5x5 matches and the 9x9 differs at no more than
+`twins_stones_wide` (4) points. Every line read must also work. This is the only
+way a one-move problem can count as a duplicate.
+
+For a duplicate **by solution**, every line read must work, including at least one
+answer to an opponent's move. The positions must also share at least half the
+stones at stake or agree at `twins_answers_share` (70%) of the points in the wider
+square, including the board edges. For example, both solutions of #38610 work in
+the Fox position after move 192, but it shares only 8 of 22 stones at stake and
+40 of 81 points in the wider square. That shared tactic leaves the candidate eligible.
 
 | position | stones | the site has | why |
 |---|---|---|---|
@@ -475,10 +483,8 @@ finding those is the check working. Two things the same runs settled:
   position. Now the lines decide wherever a problem has any, and with the stone test
   switched off (`fromgame.twins_stones_share=2`) the lines alone still find 23839, 23838
   and 23595.
-- **The stones at stake do not have to be there.** 47714 has 5 of the 12 stones at stake
-  in problem 2: it shows the part of the group the fight is in and no more. A rule that the
-  twin must have the cut's stones at stake turned 47714 away, and is not there; the count
-  is shown.
+- **A smaller diagram can show the same fight.** 47714 has 5 of the 12 stones at stake
+  in problem 2. Agreement in the wider square lets the comparison recognize such cases.
 
 Where it shows: the page says "On the site already" under the check's verdict, with a link
 to the problem, or names the nearest problems when there is no twin; `cmd=game-solve
@@ -1803,10 +1809,14 @@ than the one before and each given less to do:
    every problem a wrong move somebody played. Passed over, with the reason recorded:
    - a position in the middle of a ko (the move before it, or the game's move from it,
      takes one);
-   - one with mostly the same stones and the same side to play as an earlier one;
-   - a group that is **not shut in**: its side has living stones within
-     `fromgame.search_reach` (2) empty points of it (`GameSearch.friendsNear`, from the
-     board and from who owns what in the two reads, with no further reading);
+   - a repeated fight with the same side to play and at least half the smaller set
+     of stones at stake in common. From record version 11, a new best move earns
+     another look if at least four intersections have changed on or immediately
+     around the shared stones, including diagonals and captures.
+   - a group with a path to living stones of its own through at most
+     `fromgame.search_reach` (2) empty points. Beyond the first liberty, an empty
+     point flanked on opposite sides by enemy stones can be cut. If every route
+     goes through such a point, the local reading decides enclosure.
    - any beyond `fromgame.search_per_game` (3) in one game.
 3. **In depth**, cheapest question first. The fight alone, from what the second read knows
    (nothing at stake with both sides kept to it, or a group that is not enclosed, ends it
@@ -1837,8 +1847,8 @@ With the setting:
   is worth `search_min_loss` points and the group is shut in. A fight is at stake through
   twenty moves and both sides' turns, so they are taken hardest first: by the share of a
   player's play (the human policy at `fromgame.search_any_rank`, 5k) that goes to a move
-  KataGo has within `fromgame.search_any_near` (3) points of its best. One position for a
-  group and a side to move, `fromgame.search_any_per_game` (4) a game;
+  KataGo has within `fromgame.search_any_near` (3) points of its best. The same rule for
+  repeated fights applies, with up to `fromgame.search_any_per_game` (4) a game;
 - the closer look at such a position is about those stones (`fromgame.at`), takes the look
   with the pass for the opponent moving first, and ends when the fight kept to itself has
   fewer than `search_min_stones` at stake. Its line in the record has `found` (the game's
@@ -2149,7 +2159,7 @@ approving moderator's account. The original import stays with the draft.
 |---|---|---|
 | `fromgame.scan_visits` | 150 | Visits per position when going through a game |
 | `fromgame.search_glance_visits` | 24 | Visits per position for a search's first pass over a game |
-| `fromgame.search_reach` | 2 | A group is not shut in when its side has living stones within this many empty points of it |
+| `fromgame.search_reach` | 2 | Empty points searched for a path to living stones. A cuttable gap beyond the first liberty goes to the local reading |
 | `fromgame.search_min_stones` | 5 | Stones the game's move must let go for a position to be looked at in a search |
 | `fromgame.search_min_loss` | 5 | Points that move must lose |
 | `fromgame.search_per_game` | 3 | Most positions looked at in depth in one game |
@@ -2189,7 +2199,7 @@ approving moderator's account. The original import stays with the draft.
 | `fromgame.twins_firsts` | 3 | Most first moves the site is asked about |
 | `fromgame.twins_stones_share` | 0.9 | Share of the smaller problem's stones that are shared, for the position itself |
 | `fromgame.twins_stones_differ`, `fromgame.twins_stones_wide` | 0, 4 | Most points at which the 5x5 and the 9x9 round the first move may differ for that |
-| `fromgame.twins_answers_share`, `fromgame.twins_answers_differ` | 0.7, 4 | The same share and the 5x5 for a problem to have its lines read on the cut |
+| `fromgame.twins_answers_share`, `fromgame.twins_answers_differ` | 0.7, 4 | Minimum shared fraction of stones and maximum 5x5 differences for reading lines. The fraction also applies to the wider square when fewer than half the stones at stake are shared |
 | `fromgame.twins_lines`, `fromgame.twins_read` | 12, 8 | Most lines read of one site problem, and most problems whose lines are read |
 | `fromgame.twins_visits` | 600 | Visits for each line |
 | `fromgame.twins_cache` | site_problems | Where the problems read from the site are kept |

@@ -1274,6 +1274,12 @@ public class ProblemBuilder {
         return problemSgf(root(game, turn, e));
     }
 
+    // Both the original filename and the saved game with a move suffix
+    // must give the exact same SGF-safe source, including for Fox's [names].
+    static String source(String file, int turn) {
+        return value(file.replaceFirst("(?i)(_m\\d+)?\\.sgf$", "") + ", move " + (turn + 1));
+    }
+
     private static Node root(GameRecord game, int turn, Extraction e) {
         Node root = e.problemRoot();
         root.addXtraTag("AP", "goproblems autoextractor");
@@ -1282,7 +1288,7 @@ public class ProblemBuilder {
             if (v != null && !v.isBlank()) root.addXtraTag(tag, value(v));
         }
         // without the _m<n> a game's name carries when the file says which move to open at
-        root.addXtraTag("SO", value(game.name.replaceAll("(_m\\d+)?\\.sgf$", "") + ", move " + (turn + 1)));
+        root.addXtraTag("SO", source(game.name, turn));
         // the move the game had just played, when the problem shows it
         if (turn > 0) {
             Point last = game.point(turn - 1);

@@ -719,7 +719,7 @@ public class CutCheck {
                     + " on the game's board, %.0f%% and %.0f%% on its own (a ko, a seki or stones that get out leave them in between)", gs * 100, gp * 100, os * 100, op * 100));
         }
         for (String[] line : new String[][]{{"the game's board", ko(a.board, a.mover, pv(r.root))}, {"the game's board after a pass", ko(a.board, GameRecord.other(a.mover), pv(r.pass))},
-                {"its own", ko(iso.problem.board, a.mover, pv(root))}}) {
+                {"its own", ko(iso.problem.board, a.mover, pv(root), e.region)}}) {
             if (line[1] == null) continue;
             out.plain = false;
             out.notes.add("katago's line on " + line[0] + " takes a ko at " + line[1]);
@@ -1011,6 +1011,14 @@ public class CutCheck {
     // the first move of a line that takes a ko, or null: a single stone captured by a stone
     // that could be taken back at once. the first ten moves are looked at
     static String ko(Board start, int color, List<String> line) throws Exception {
+        return ko(start, color, line, null);
+    }
+
+    // On the isolated board, a ko in the artificial fill can occur after
+    // play leaves the problem. Replay it, but only flag a ko if the capture
+    // or recapture is in the cut (including its margin). The game board has
+    // no artificial fill and the separate opponent-wins-every-ko check stays.
+    private static String ko(Board start, int color, List<String> line, boolean[][] region) throws Exception {
         Board b = (Board) start.clone();
         int n = 0;
         for (String move : line) {
@@ -1025,13 +1033,17 @@ public class CutCheck {
             int taken = before - count(b, GameRecord.other(color));
             if (taken == 1) {
                 int friends = 0, libs = 0;
+                boolean local = region == null || region[p.x][p.y];
                 for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                     int nx = p.x + d[0], ny = p.y + d[1];
                     if (nx < 0 || ny < 0 || nx >= 19 || ny >= 19) continue;
                     if (b.board[nx][ny].stone == color) friends++;
-                    if (b.board[nx][ny].stone == Intersection.EMPTY) libs++;
+                    if (b.board[nx][ny].stone == Intersection.EMPTY) {
+                        libs++;
+                        if (region != null && region[nx][ny]) local = true;
+                    }
                 }
-                if (friends == 0 && libs == 1) return move;
+                if (local && friends == 0 && libs == 1) return move;
             }
             color = GameRecord.other(color);
         }

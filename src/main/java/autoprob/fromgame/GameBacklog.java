@@ -21,7 +21,7 @@ import java.util.Properties;
 final class GameBacklog implements AutoCloseable {
     record Item(int number, String file, int turn, JsonObject finding, String tree, String digest, String detail, String reviewUrl) {
         String source() {
-            return "autoprob:" + file.replaceFirst("(?i)(_m\\d+)?\\.sgf$", "") + ", move " + (turn + 1);
+            return "autoprob:" + ProblemBuilder.source(file, turn);
         }
     }
 
